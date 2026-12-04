@@ -86,7 +86,7 @@ export function AuthPage() {
         // No email provider configured on the server: use Supabase's built-in email.
         const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: appUrl });
         if (resetErr) {
-          if (/rate limit/i.test(resetErr.message)) {
+          if (/rate limit|security purposes/i.test(resetErr.message)) {
             throw new Error(
               locale === 'ar'
                 ? 'تم إرسال طلبات كثيرة. انتظر ساعة وحاول مرة أخرى، أو اطلب من مدير الشركة رابط إعادة تعيين.'

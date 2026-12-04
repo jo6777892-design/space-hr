@@ -18,6 +18,7 @@ export function PlatformOwnerPage() {
   const [activationLink, setActivationLink] = useState<string | null>(null);
   const [locationRequests, setLocationRequests] = useState<BranchLocationChange[]>([]);
   const [branchNames, setBranchNames] = useState<Record<string, string>>({});
+  const [companyOwners, setCompanyOwners] = useState<{ id: string; company_id: string; full_name: string; email: string }[]>([]);
 
   // New Plan Form
   const [planCode, setPlanCode] = useState('');
@@ -29,6 +30,8 @@ export function PlatformOwnerPage() {
   const [maxBranches, setMaxBranches] = useState('3');
 
   const loadAll = async () => {
+    const { data: owners } = await supabase.from('profiles').select('id, company_id, full_name, email').eq('role', 'hr').order('full_name');
+    setCompanyOwners((owners as { id: string; company_id: string; full_name: string; email: string }[]) || []);
     const [compRes, reqRes, planRes, auditRes, locRes, brRes] = await Promise.all([
       supabase.from('companies').select('*').order('created_at', { ascending: false }),
       supabase.from('company_registration_requests').select('*').order('created_at', { ascending: false }),
@@ -52,6 +55,25 @@ export function PlatformOwnerPage() {
   useEffect(() => {
     loadAll();
   }, []);
+
+  const createOwnerResetLink = async (profileId: string) => {
+    setError(null);
+    setMessage(null);
+    setActivationLink(null);
+    const { data, error: fnErr } = await supabase.functions.invoke('password-reset', {
+      body: { mode: 'admin', profile_id: profileId, app_url: `${window.location.origin}${import.meta.env.BASE_URL}` },
+    });
+    if (fnErr || !data?.link) {
+      setError(data?.error || fnErr?.message || 'Error');
+      return;
+    }
+    setActivationLink(data.link);
+    setMessage(
+      locale === 'ar'
+        ? `رابط تعيين كلمة مرور جديدة لـ ${data.name} (لمرة واحدة ولوقت محدود). افتحه مرة واحدة فقط واكتب كلمة المرور الجديدة.`
+        : `One-time password link for ${data.name}.`
+    );
+  };
 
   const toggleCompanyStatus = async (comp: Company) => {
     setError(null);
@@ -236,6 +258,17 @@ export function PlatformOwnerPage() {
                     </span>
                   </td>
                   <td className="p-3">
+                    {!c.is_platform_owner_company && companyOwners.filter((o) => o.company_id === c.id).map((o) => (
+                      <button
+                        key={o.id}
+                        type="button"
+                        onClick={() => createOwnerResetLink(o.id)}
+                        className="me-2 mb-1 px-3 py-1 rounded-lg border border-silver-300 dark:border-charcoal-700 text-xs font-semibold hover:bg-silver-100 dark:hover:bg-charcoal-800"
+                        title={o.email}
+                      >
+                        {locale === 'ar' ? `رابط كلمة مرور جديدة: ${o.full_name}` : `Password link: ${o.full_name}`}
+                      </button>
+                    ))}
                     {!c.is_platform_owner_company && (
                       <button
                         type="button"
