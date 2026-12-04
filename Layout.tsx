@@ -19,6 +19,7 @@ import {
   Wallet,
   X,
   CalendarDays,
+  Package,
 } from 'lucide-react';
 import { useAuth } from './AuthContext';
 import { BrandLogo } from './src/components/BrandLogo';
@@ -55,6 +56,7 @@ export function Layout({ activePage, onNavigate, unreadCount, children }: Layout
     { key: 'payroll', label: t.nav.payroll, icon: <Wallet className="w-5 h-5" /> },
     { key: 'reports', label: t.nav.reports, icon: <FileSpreadsheet className="w-5 h-5" /> },
     { key: 'subscription', label: t.nav.subscription, icon: <CreditCard className="w-5 h-5" /> },
+    { key: 'inventory', label: t.nav.inventory, icon: <Package className="w-5 h-5" /> },
     { key: 'notifications', label: t.nav.notifications, icon: <Bell className="w-5 h-5" /> },
     { key: 'settings', label: t.nav.settings, icon: <Settings className="w-5 h-5" /> },
   ];

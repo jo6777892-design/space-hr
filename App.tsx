@@ -10,6 +10,7 @@ import { PayrollPage } from './PayrollPage';
 import { ReportsPage } from './ReportsPage';
 import { NotificationsPage } from './NotificationsPage';
 import { SchedulesPage } from './SchedulesPage';
+import { InventoryPage } from './InventoryPage';
 import { SetPasswordPage } from './SetPasswordPage';
 import { PlatformOwnerPage } from './src/pages/PlatformOwnerPage';
 import { CompanySubscriptionPage } from './src/pages/CompanySubscriptionPage';
@@ -79,6 +80,7 @@ function AppShell() {
       {safePage === 'payroll' && <PayrollPage />}
       {safePage === 'reports' && <ReportsPage />}
       {safePage === 'subscription' && <CompanySubscriptionPage />}
+      {safePage === 'inventory' && <InventoryPage />}
       {safePage === 'notifications' && <NotificationsPage onUpdated={loadUnread} />}
       {safePage === 'settings' && <ProfileSettingsPage />}
     </Layout>
