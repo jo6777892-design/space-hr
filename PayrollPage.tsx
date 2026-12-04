@@ -4,6 +4,7 @@ import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { exportToExcelCsv } from './exportCsv';
 import { AdvancesPanel } from './AdvancesPanel';
+import { BankAccountsPanel } from './BankAccountsPanel';
 import {
   AdjustmentType,
   Employee,
@@ -599,6 +600,7 @@ export function PayrollPage() {
           </div>
         </form>
       </div>
+      <BankAccountsPanel year={period.year} month={period.month} />
       {profile?.role === 'accountant' && <AdvancesPanel />}
     </div>
   );

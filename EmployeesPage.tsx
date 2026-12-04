@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Copy, Link2, MessageCircle, Plus, Send } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
+import { DevicesPanel } from './DevicesPanel';
 import { Branch, Department, Employee, Shift } from './database';
 
 type InvitationRow = { id: string; email: string; employee_id: string | null; accepted_at: string | null; role: string };
@@ -660,6 +661,7 @@ export function EmployeesPage() {
           {branchLogoMessage && <p className="text-xs text-brand-600">{branchLogoMessage}</p>}
         </div>
       )}
+      {(profile?.role === 'hr' || profile?.role === 'manager') && <DevicesPanel />}
     </div>
   );
 }

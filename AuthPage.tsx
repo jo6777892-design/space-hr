@@ -77,11 +77,30 @@ export function AuthPage() {
     setError(null);
     setLoading(true);
     try {
-      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}`,
+      const appUrl = `${window.location.origin}${import.meta.env.BASE_URL}`;
+      // Preferred path: our own function emails a link that opens the "new password" screen directly.
+      const { data, error: fnErr } = await supabase.functions.invoke('password-reset', {
+        body: { mode: 'self', email: email.trim(), app_url: appUrl },
       });
-      if (resetErr) throw resetErr;
-      setSuccessMsg(t.auth.resetPasswordSent);
+      if (fnErr || data?.fallback) {
+        // No email provider configured on the server: use Supabase's built-in email.
+        const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: appUrl });
+        if (resetErr) {
+          if (/rate limit/i.test(resetErr.message)) {
+            throw new Error(
+              locale === 'ar'
+                ? 'تم إرسال طلبات كثيرة. انتظر ساعة وحاول مرة أخرى، أو اطلب من مدير الشركة رابط إعادة تعيين.'
+                : 'Too many requests. Try again in an hour, or ask your company owner for a reset link.'
+            );
+          }
+          throw resetErr;
+        }
+      }
+      setSuccessMsg(
+        locale === 'ar'
+          ? 'لو البريد مسجل عندنا هيوصلك رابط لتعيين كلمة مرور جديدة (راجع البريد غير الهام Spam). لو ما وصلش خلال دقائق، اطلب من مدير الشركة "رابط إعادة تعيين كلمة المرور" من صفحة الموظفين.'
+          : t.auth.resetPasswordSent
+      );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Reset failed');
     } finally {

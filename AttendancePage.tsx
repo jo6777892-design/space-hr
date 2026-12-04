@@ -54,6 +54,7 @@ export function AttendancePage() {
     const away = message.match(/geofence \((\d+)m away\)/);
     if (away) return `أنت خارج نطاق الفرع (على بعد ${away[1]} متر). اقترب من مكان العمل وحاول مرة أخرى.`;
     if (message.includes('Location permission')) return 'يجب السماح للتطبيق بالوصول إلى موقعك لتسجيل البصمة في هذا الفرع.';
+    if (message.includes('device is not approved')) return 'هذا الجهاز غير معتمد لحسابك. سجّل البصمة من هاتفك المعتمد، أو اطلب من مديرك الموافقة على هذا الجهاز.';
     if (message.includes('No open check-in')) return 'لا يوجد تسجيل حضور مفتوح، أو تم تسجيل الانصراف بالفعل.';
     return message;
   };

@@ -366,7 +366,75 @@ export interface SalaryAdvance {
   deduct_month: number | null;
 }
 
-export type ViolationType ='late' | 'missing_punch' | 'absence';
+export interface UserDevice {
+  id: string;
+  company_id: string;
+  profile_id: string;
+  device_id: string;
+  device_label: string | null;
+  status: 'active' | 'pending' | 'rejected' | 'revoked';
+  requested_at: string;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  last_seen_at: string;
+}
+
+export type PaymentMethod = 'bank' | 'wallet' | 'instapay' | 'cash';
+
+export interface EmployeeBankAccount {
+  employee_id: string;
+  company_id: string;
+  payment_method: PaymentMethod;
+  bank_name: string | null;
+  account_holder: string | null;
+  account_number: string | null;
+  iban: string | null;
+  swift_code: string | null;
+  wallet_number: string | null;
+  updated_at: string;
+}
+
+export interface SalaryTransferRow {
+  employee_id: string;
+  employee_code: string;
+  full_name: string;
+  payment_method: PaymentMethod;
+  bank_name: string | null;
+  account_holder: string | null;
+  account_number: string | null;
+  iban: string | null;
+  swift_code: string | null;
+  wallet_number: string | null;
+  net_salary: number;
+  run_status: string;
+}
+
+export interface Integration {
+  id: string;
+  company_id: string;
+  provider: 'odoo' | 'webhook';
+  name: string;
+  base_url: string;
+  odoo_database: string | null;
+  username: string | null;
+  settings: Record<string, string>;
+  is_active: boolean;
+  last_sync_at: string | null;
+  last_status: string | null;
+  last_message: string | null;
+  created_at: string;
+}
+
+export interface IntegrationRun {
+  id: string;
+  integration_id: string;
+  action: string;
+  status: 'success' | 'error';
+  message: string | null;
+  created_at: string;
+}
+
+export type ViolationType = 'late' | 'missing_punch' | 'absence';
 
 export interface AttendanceViolation {
   id: string;

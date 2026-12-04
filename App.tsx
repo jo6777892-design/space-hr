@@ -13,6 +13,8 @@ import { SchedulesPage } from './SchedulesPage';
 import { InventoryPage } from './InventoryPage';
 import { ViolationsPage } from './ViolationsPage';
 import { SalesPage } from './SalesPage';
+import { IntegrationsPage } from './IntegrationsPage';
+import { DeviceGate } from './src/components/DeviceGate';
 import { SetPasswordPage } from './SetPasswordPage';
 import { PlatformOwnerPage } from './src/pages/PlatformOwnerPage';
 import { CompanySubscriptionPage } from './src/pages/CompanySubscriptionPage';
@@ -72,6 +74,7 @@ function AppShell() {
     : getDefaultPageForRole(profile.role);
 
   return (
+    <DeviceGate>
     <Layout activePage={safePage} onNavigate={handleNavigate} unreadCount={unreadCount}>
       {safePage === 'dashboard' && <DashboardPage onNavigate={handleNavigate} />}
       {safePage === 'platform' && <PlatformOwnerPage />}
@@ -87,7 +90,9 @@ function AppShell() {
       {safePage === 'inventory' && <InventoryPage />}
       {safePage === 'notifications' && <NotificationsPage onUpdated={loadUnread} />}
       {safePage === 'settings' && <ProfileSettingsPage />}
+      {safePage === 'integrations' && <IntegrationsPage />}
     </Layout>
+    </DeviceGate>
   );
 }
 
