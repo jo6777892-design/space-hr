@@ -4,16 +4,17 @@ import {
   Building2,
   CalendarCheck,
   CalendarClock,
+  ChevronLeft,
+  ChevronRight,
   Clock,
-  CreditCard,
   FileSpreadsheet,
   ShieldCheck,
   Users,
-  Wallet,
 } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
-import { PageKey } from './src/config/rbac';
+import { canAccessPage, PageKey } from './src/config/rbac';
+import { PunchCard } from './src/components/PunchCard';
 import { useCompanyBranding } from './src/branding/CompanyBrandingContext';
 import { LeaveBalance, Shift } from './database';
 
@@ -106,28 +107,32 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
 
   const role = profile?.role || 'employee';
 
-  const cards =
+  const cards: { label: string; value: number; icon: React.ReactNode; page: PageKey }[] =
     role === 'owner'
       ? [
           {
             label: locale === 'ar' ? 'الشركات المسجلة' : 'Registered Companies',
             value: stats.companiesCount,
             icon: <Building2 className="w-5 h-5 text-gold-500" />,
+            page: 'platform',
           },
           {
             label: locale === 'ar' ? 'طلبات شركات معلقة' : 'Pending Company Requests',
             value: stats.pendingRegistrations,
             icon: <ShieldCheck className="w-5 h-5 text-amber-500" />,
+            page: 'platform',
           },
           {
             label: locale === 'ar' ? 'إجمالي الموظفين النشطين' : 'Total Active Employees',
             value: stats.employees,
             icon: <Users className="w-5 h-5 text-emerald-500" />,
+            page: 'employees',
           },
           {
             label: locale === 'ar' ? 'حضور اليوم' : 'Present Today',
             value: stats.presentToday,
             icon: <Clock className="w-5 h-5 text-charcoal-700 dark:text-silver-200" />,
+            page: 'attendance',
           },
         ]
       : role === 'employee' || role === 'cashier'
@@ -136,21 +141,25 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
             label: locale === 'ar' ? 'رصيد الإجازة السنوية' : 'Annual Leave Remaining',
             value: leaveBalance ? leaveBalance.annual_total - leaveBalance.annual_used : 21,
             icon: <CalendarCheck className="w-5 h-5 text-gold-500" />,
+            page: 'leaves',
           },
           {
             label: locale === 'ar' ? 'رصيد الإجازة المرضية' : 'Sick Leave Remaining',
             value: leaveBalance ? leaveBalance.sick_total - leaveBalance.sick_used : 14,
             icon: <CalendarClock className="w-5 h-5 text-emerald-500" />,
+            page: 'leaves',
           },
           {
             label: locale === 'ar' ? 'طلبات إجازة معلقة' : 'Pending Leaves',
             value: stats.pendingLeaves,
             icon: <AlertTriangle className="w-5 h-5 text-amber-500" />,
+            page: 'leaves',
           },
           {
             label: locale === 'ar' ? 'طلبات HR معلقة' : 'Pending HR Requests',
             value: stats.pendingHrRequests,
             icon: <FileSpreadsheet className="w-5 h-5 text-charcoal-700 dark:text-silver-200" />,
+            page: 'leaves',
           },
         ]
       : [
@@ -158,65 +167,32 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
             label: locale === 'ar' ? 'الموظفون النشطون' : 'Active Employees',
             value: stats.employees,
             icon: <Users className="w-5 h-5 text-gold-500" />,
+            page: 'employees',
           },
           {
             label: locale === 'ar' ? 'حضور اليوم' : 'Present Today',
             value: stats.presentToday,
             icon: <Clock className="w-5 h-5 text-emerald-500" />,
+            page: 'attendance',
           },
           {
             label: locale === 'ar' ? 'تأخير / بصمة مفقودة / غياب' : 'Late / Missing / Absent',
             value: stats.missingOrLateToday,
             icon: <AlertTriangle className="w-5 h-5 text-amber-500" />,
+            page: 'violations',
           },
           {
             label: locale === 'ar' ? 'طلبات معلقة (إجازات + HR)' : 'Pending Leaves & Requests',
             value: stats.pendingLeaves + stats.pendingHrRequests,
             icon: <CalendarClock className="w-5 h-5 text-rose-500" />,
+            page: 'leaves',
           },
         ];
 
-  const quickActions: { label: string; page: PageKey; icon: React.ReactNode; show: boolean }[] = [
-    {
-      label: locale === 'ar' ? 'إدارة المنصة والشركات' : 'Platform & Tenants',
-      page: 'platform',
-      icon: <ShieldCheck className="w-5 h-5" />,
-      show: role === 'owner',
-    },
-    {
-      label: locale === 'ar' ? 'الحضور والانصراف' : 'Check-In / Out',
-      page: 'attendance',
-      icon: <Clock className="w-5 h-5" />,
-      show: true,
-    },
-    {
-      label: locale === 'ar' ? 'الإجازات والطلبات' : 'Leaves & HR Requests',
-      page: 'leaves',
-      icon: <CalendarCheck className="w-5 h-5" />,
-      show: role !== 'accountant',
-    },
-    {
-      label: locale === 'ar' ? 'الرواتب وكشف الحساب' : 'Payroll & Payslips',
-      page: 'payroll',
-      icon: <Wallet className="w-5 h-5" />,
-      show: role !== 'manager',
-    },
-    {
-      label: locale === 'ar' ? 'الموظفون والفروع' : 'Employees & Branches',
-      page: 'employees',
-      icon: <Users className="w-5 h-5" />,
-      show: role === 'owner' || role === 'hr' || role === 'manager',
-    },
-    {
-      label: locale === 'ar' ? 'الاشتراك والباقة' : 'Subscription Plan',
-      page: 'subscription',
-      icon: <CreditCard className="w-5 h-5" />,
-      show: role === 'owner' || role === 'hr' || role === 'accountant',
-    },
-  ];
-
   return (
     <div className="space-y-6">
+      {/* The punch button comes first on the home screen. */}
+      <PunchCard />
       {/* Fawry-inspired Hero Welcome Banner */}
       <div className="rounded-2xl bg-charcoal-900 text-white p-5 sm:p-6 border border-charcoal-700 shadow-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-4 min-w-0">
@@ -257,49 +233,32 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {cards.map((card) => (
-          <div
-            key={card.label}
-            className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 p-5 flex items-center justify-between shadow-xs"
-          >
-            <div>
-              <p className="text-xs font-medium text-silver-500 dark:text-silver-400">{card.label}</p>
-              <p className="text-2xl font-extrabold text-charcoal-900 dark:text-white mt-1">{card.value}</p>
-            </div>
-            <div className="w-11 h-11 rounded-xl bg-silver-100 dark:bg-charcoal-800 border border-silver-200 dark:border-charcoal-700 flex items-center justify-center">
-              {card.icon}
-            </div>
-          </div>
-        ))}
+        {cards.map((card) => {
+          const clickable = !!onNavigate && canAccessPage(role, card.page);
+          return (
+            <button
+              key={card.label}
+              type="button"
+              disabled={!clickable}
+              onClick={() => clickable && onNavigate?.(card.page)}
+              className={`w-full text-start bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 p-5 flex items-center justify-between shadow-xs transition ${
+                clickable ? 'hover:border-gold-500 active:scale-[0.98] cursor-pointer' : 'cursor-default'
+              }`}
+            >
+              <div>
+                <p className="text-xs font-medium text-silver-500 dark:text-silver-400">{card.label}</p>
+                <p className="text-2xl font-extrabold text-charcoal-900 dark:text-white mt-1">{card.value}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-11 h-11 rounded-xl bg-silver-100 dark:bg-charcoal-800 border border-silver-200 dark:border-charcoal-700 flex items-center justify-center">
+                  {card.icon}
+                </div>
+                {clickable && (locale === 'ar' ? <ChevronLeft className="w-4 h-4 text-silver-400" /> : <ChevronRight className="w-4 h-4 text-silver-400" />)}
+              </div>
+            </button>
+          );
+        })}
       </div>
-
-      {/* Fawry-style Quick Actions Grid */}
-      {onNavigate && (
-        <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 p-5">
-          <h3 className="text-sm font-bold mb-4 text-charcoal-900 dark:text-silver-100">
-            {locale === 'ar' ? 'الإجراءات السريعة' : 'Quick Actions'}
-          </h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            {quickActions
-              .filter((q) => q.show)
-              .map((action) => (
-                <button
-                  key={action.page}
-                  type="button"
-                  onClick={() => onNavigate(action.page)}
-                  className="p-4 rounded-2xl border border-silver-200 dark:border-charcoal-700 bg-silver-50 dark:bg-charcoal-800/70 hover:border-gold-500 hover:bg-gold-500/5 transition flex flex-col items-center text-center gap-2"
-                >
-                  <div className="w-10 h-10 rounded-xl bg-charcoal-900 dark:bg-gold-500 text-gold-400 dark:text-charcoal-950 flex items-center justify-center">
-                    {action.icon}
-                  </div>
-                  <span className="text-xs font-semibold text-charcoal-800 dark:text-silver-200">
-                    {action.label}
-                  </span>
-                </button>
-              ))}
-          </div>
-        </div>
-      )}
 
       {/* Shift Details Modal */}
       {showShiftModal && myShift && (
