@@ -1,0 +1,10 @@
+// Cloudflare Workers static-assets deploy of the built app (dist/) as the "space-hr" Worker:
+// https://space-hr.jo6777892.workers.dev — deployed by .github/workflows/deploy-cloudflare.yml
+{
+  "name": "space-hr",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}

@@ -1,0 +1,91 @@
+name: Daily database backup
+
+# Every night: dump the Supabase database, encrypt it (AES-256, passphrase only you know),
+# and store it privately. This repository is PUBLIC, so nothing is ever stored unencrypted.
+#
+# Repository secrets:
+#   SUPABASE_DB_URL     (required) Supabase > Connect > "Session pooler" connection string (with the DB password)
+#   BACKUP_PASSPHRASE   (required) a long passphrase; keep a copy offline — without it a backup cannot be opened
+#   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET  (optional) Cloudflare R2; keeps 30 days
+# Without R2 the encrypted file is kept as a workflow artifact for 30 days.
+#
+# Restore:  gpg -d backup.dump.gpg > backup.dump  &&  pg_restore --no-owner -d "<target db url>" backup.dump
+
+on:
+  schedule:
+    - cron: '30 0 * * *'   # 02:30 Cairo
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    env:
+      HAS_DB: ${{ secrets.SUPABASE_DB_URL != '' && secrets.BACKUP_PASSPHRASE != '' }}
+      HAS_R2: ${{ secrets.R2_ACCESS_KEY_ID != '' && secrets.R2_SECRET_ACCESS_KEY != '' && secrets.R2_BUCKET != '' && secrets.R2_ACCOUNT_ID != '' }}
+    steps:
+      - name: Skip when not configured
+        if: env.HAS_DB != 'true'
+        run: echo "::warning::SUPABASE_DB_URL or BACKUP_PASSPHRASE is not set; no backup was taken."
+
+      - name: Install PostgreSQL 17 client
+        if: env.HAS_DB == 'true'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: Dump and encrypt
+        if: env.HAS_DB == 'true'
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          STAMP=$(date -u +%Y-%m-%dT%H%MZ)
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+          # App data, user accounts and file metadata. Custom format = compressed, restorable table by table.
+          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" -Fc --no-owner --no-privileges \
+            --schema=public --schema=auth --schema=storage \
+            -f "space-hr-$STAMP.dump"
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASSPHRASE" \
+            --symmetric --cipher-algo AES256 -o "space-hr-$STAMP.dump.gpg" "space-hr-$STAMP.dump"
+          shred -u "space-hr-$STAMP.dump"
+          ls -lh "space-hr-$STAMP.dump.gpg"
+
+      - name: Upload to Cloudflare R2
+        if: env.HAS_DB == 'true' && env.HAS_R2 == 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          aws s3 cp "space-hr-$STAMP.dump.gpg" "s3://$BUCKET/daily/space-hr-$STAMP.dump.gpg" --endpoint-url "$R2_ENDPOINT"
+          # keep the last 30 days
+          CUTOFF=$(date -u -d '30 days ago' +%Y-%m-%d)
+          aws s3 ls "s3://$BUCKET/daily/" --endpoint-url "$R2_ENDPOINT" | awk '{print $4}' | while read -r f; do
+            d=$(echo "$f" | sed -n 's/^space-hr-\([0-9-]\{10\}\).*/\1/p')
+            if [ -n "$d" ] && [ "$d" \< "$CUTOFF" ]; then aws s3 rm "s3://$BUCKET/daily/$f" --endpoint-url "$R2_ENDPOINT"; fi
+          done
+
+      - name: Keep encrypted copy as artifact (when R2 is not set up)
+        if: env.HAS_DB == 'true' && env.HAS_R2 != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: space-hr-db-${{ env.STAMP }}
+          path: space-hr-*.dump.gpg
+          retention-days: 30
+          if-no-files-found: error

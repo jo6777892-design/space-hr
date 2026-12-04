@@ -7,6 +7,7 @@ import { usePwaInstall } from '../hooks/usePwaInstall';
 import { CompanyBrandingSection } from '../branding/CompanyBrandingSection';
 import { EmployeeCard } from '../components/EmployeeCard';
 import { PushToggle } from '../components/PushToggle';
+import { CompanyDataExport } from '../components/CompanyDataExport';
 
 export function ProfileSettingsPage() {
   const { profile, employee, locale, setLocale, refreshProfile, t } = useAuth();
@@ -105,6 +106,7 @@ export function ProfileSettingsPage() {
 
       {/* Company branding: company HR administrators only (not the platform owner) */}
       {profile?.role === 'hr' && <CompanyBrandingSection />}
+      <CompanyDataExport />
 
       {/* Appearance & Language */}
       <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 p-6 space-y-4">
