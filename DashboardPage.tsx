@@ -130,7 +130,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
             icon: <Clock className="w-5 h-5 text-charcoal-700 dark:text-silver-200" />,
           },
         ]
-      : role === 'employee'
+      : role === 'employee' || role === 'cashier'
       ? [
           {
             label: locale === 'ar' ? 'رصيد الإجازة السنوية' : 'Annual Leave Remaining',

@@ -51,6 +51,43 @@ export function EmployeesPage() {
   const [copied, setCopied] = useState(false);
   const [formMessage, setFormMessage] = useState<string | null>(null);
   const [savingEmployee, setSavingEmployee] = useState(false);
+  const [uploadingLogoFor, setUploadingLogoFor] = useState<string | null>(null);
+  const [branchLogoMessage, setBranchLogoMessage] = useState<string | null>(null);
+
+  const uploadBranchLogo = async (b: Branch, file: File) => {
+    setBranchLogoMessage(null);
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) {
+      setBranchLogoMessage(locale === 'ar' ? 'الملف لازم يكون صورة PNG/JPG/WEBP أقل من 2 ميجا.' : 'Use a PNG/JPG/WEBP image under 2 MB.');
+      return;
+    }
+    setUploadingLogoFor(b.id);
+    const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+    const path = `${b.company_id}/branches/${b.id}-${Date.now()}.${ext}`;
+    const { error: upErr } = await supabase.storage.from('company-logos').upload(path, file, { contentType: file.type, upsert: false });
+    if (upErr) {
+      setUploadingLogoFor(null);
+      setBranchLogoMessage(upErr.message);
+      return;
+    }
+    const { error } = await supabase.from('branches').update({ logo_path: path }).eq('id', b.id);
+    setUploadingLogoFor(null);
+    if (error) {
+      setBranchLogoMessage(error.message);
+      return;
+    }
+    if (b.logo_path) await supabase.storage.from('company-logos').remove([b.logo_path]);
+    setBranchLogoMessage(locale === 'ar' ? `تم حفظ لوجو ${b.name}. يظهر لموظفي الفرع عند الدخول التالي.` : `Logo saved for ${b.name}.`);
+    loadData();
+  };
+
+  const removeBranchLogo = async (b: Branch) => {
+    const old = b.logo_path;
+    const { error } = await supabase.from('branches').update({ logo_path: null }).eq('id', b.id);
+    if (error) return setBranchLogoMessage(error.message);
+    if (old) await supabase.storage.from('company-logos').remove([old]);
+    setBranchLogoMessage(locale === 'ar' ? 'تمت إزالة لوجو الفرع.' : 'Branch logo removed.');
+    loadData();
+  };
 
   const loadData = async () => {
     const [{ data: emps }, { data: depts }, { data: shs }, { data: brs }] = await Promise.all([
@@ -362,6 +399,7 @@ export function EmployeesPage() {
                   <option value="employee">{locale === 'ar' ? 'صلاحية: موظف' : 'Role: Employee'}</option>
                   <option value="manager">{locale === 'ar' ? 'صلاحية: مدير' : 'Role: Manager'}</option>
                   <option value="accountant">{locale === 'ar' ? 'صلاحية: محاسب' : 'Role: Accountant'}</option>
+                  <option value="cashier">{locale === 'ar' ? 'صلاحية: كاشير' : 'Role: Cashier'}</option>
                 </select>
                 <select
                   value={empForm.branch_id}
@@ -584,13 +622,42 @@ export function EmployeesPage() {
               {locale === 'ar' ? 'إضافة فرع' : 'Add Branch'}
             </button>
           </form>
-          <div className="flex flex-wrap gap-2">
+          <p className="text-xs text-silver-500">
+            {locale === 'ar'
+              ? 'لوجو الفرع يظهر للموظفين اللي شغالين في الفرع ده بدل لوجو الشركة (PNG أو JPG أو WEBP، أقل من 2 ميجا).'
+              : 'A branch logo replaces the company logo for staff of that branch (PNG, JPG or WEBP, under 2 MB).'}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {branches.map((b) => (
-              <span key={b.id} className="px-3 py-1.5 rounded-xl bg-silver-100 dark:bg-charcoal-800 text-xs font-semibold">
-                {b.name} ({b.code}) {b.require_geofence ? '📍' : ''}
-              </span>
+              <div key={b.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-silver-100 dark:bg-charcoal-800 text-xs font-semibold">
+                <span>
+                  {b.name} ({b.code}) {b.require_geofence ? '📍' : ''}
+                  {b.logo_path && <span className="ms-1 text-emerald-600">{locale === 'ar' ? '• له لوجو' : '• has logo'}</span>}
+                </span>
+                <span className="flex items-center gap-1">
+                  <label className={`cursor-pointer px-2 py-1 rounded-lg bg-white dark:bg-charcoal-700 border border-silver-300 dark:border-charcoal-600 ${uploadingLogoFor === b.id ? 'opacity-50 pointer-events-none' : ''}`}>
+                    {uploadingLogoFor === b.id ? '...' : locale === 'ar' ? 'رفع لوجو' : 'Upload logo'}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) uploadBranchLogo(b, f);
+                      }}
+                    />
+                  </label>
+                  {b.logo_path && (
+                    <button type="button" onClick={() => removeBranchLogo(b)} className="px-2 py-1 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30">
+                      {locale === 'ar' ? 'إزالة' : 'Remove'}
+                    </button>
+                  )}
+                </span>
+              </div>
             ))}
           </div>
+          {branchLogoMessage && <p className="text-xs text-brand-600">{branchLogoMessage}</p>}
         </div>
       )}
     </div>

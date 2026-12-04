@@ -1,4 +1,4 @@
-export type AppRole = 'owner' | 'hr' | 'accountant' | 'manager' | 'employee';
+export type AppRole = 'owner' | 'hr' | 'accountant' | 'manager' | 'employee' | 'cashier';
 export type AttendanceStatus = 'present' | 'late' | 'absent' | 'missing_punch' | 'leave';
 export type RequestStatus = 'pending' | 'approved' | 'rejected';
 export type AdjustmentType = 'bonus' | 'penalty' | 'deduction';
@@ -40,6 +40,7 @@ export interface Branch {
   geofence_lng: number | null;
   geofence_radius_m: number;
   require_geofence: boolean;
+  logo_path?: string | null;
   is_active: boolean;
   created_at: string;
 }
@@ -106,6 +107,7 @@ export interface EmployeeCompensation {
   company_id: string;
   employee_id: string;
   base_salary: number;
+  monthly_bonus?: number;
   currency: string;
   effective_date: string;
   updated_at: string;
@@ -257,6 +259,9 @@ export interface PayrollCalcRow {
   overtime_hours: number;
   overtime_pending_hours: number;
   overtime_amount: number;
+  monthly_bonus: number;
+  target_bonus: number;
+  advance_deduction: number;
   bonuses: number;
   penalties: number;
   manual_deductions: number;
@@ -296,7 +301,72 @@ export interface BranchLocationChange {
   created_at: string;
 }
 
-export type ViolationType = 'late' | 'missing_punch' | 'absence';
+export interface BranchSalesTarget {
+  id: string;
+  company_id: string;
+  branch_id: string;
+  period_year: number;
+  period_month: number;
+  target_amount: number;
+  set_by: string | null;
+  updated_at: string;
+}
+
+export interface BranchSalesEntry {
+  id: string;
+  company_id: string;
+  branch_id: string;
+  sale_date: string;
+  amount: number;
+  notes: string | null;
+  entered_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type BonusKind = 'attendance' | 'target' | 'manager';
+
+export interface BonusComponent {
+  id: string;
+  company_id: string;
+  name: string;
+  kind: BonusKind;
+  weight: number;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface BonusBreakdownRow {
+  employee_id: string;
+  full_name: string;
+  monthly_bonus: number | null;
+  component_id: string;
+  name: string;
+  kind: BonusKind;
+  weight: number;
+  score: number;
+  amount: number | null;
+  scored: boolean;
+}
+
+export interface SalaryAdvance {
+  id: string;
+  company_id: string;
+  employee_id: string;
+  amount: number;
+  reason: string | null;
+  status: 'pending' | 'approved' | 'rejected' | 'expired' | 'cancelled';
+  requested_at: string;
+  expires_at: string;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  deduct_year: number | null;
+  deduct_month: number | null;
+}
+
+export type ViolationType ='late' | 'missing_punch' | 'absence';
 
 export interface AttendanceViolation {
   id: string;

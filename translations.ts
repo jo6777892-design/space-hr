@@ -25,10 +25,11 @@ export const translations = {
     },
     roles: {
       owner: 'المالك (Owner)',
-      hr: 'الموارد البشرية (HR)',
+      hr: 'مالك الشركة / الموارد البشرية',
       accountant: 'المحاسب (Accountant)',
       manager: 'المدير (Manager)',
       employee: 'الموظف (Employee)',
+      cashier: 'الكاشير (Cashier)',
     },
     nav: {
       dashboard: 'لوحة التحكم',
@@ -37,6 +38,7 @@ export const translations = {
       attendance: 'الحضور والانصراف',
       schedules: 'جداول العمل',
       violations: 'الإنذارات والخصومات',
+      sales: 'المبيعات والتارجت والبونص',
       inventory: 'المخازن والعهد',
       leaves: 'الإجازات والطلبات',
       payroll: 'الرواتب وكشف الحساب',
@@ -115,10 +117,11 @@ export const translations = {
     },
     roles: {
       owner: 'Platform Owner',
-      hr: 'HR Admin',
+      hr: 'Company Owner / HR',
       accountant: 'Accountant',
       manager: 'Manager',
       employee: 'Employee',
+      cashier: 'Cashier',
     },
     nav: {
       dashboard: 'Dashboard',
@@ -127,6 +130,7 @@ export const translations = {
       attendance: 'Attendance',
       schedules: 'Work Schedules',
       violations: 'Warnings & Deductions',
+      sales: 'Sales, Targets & Bonus',
       inventory: 'Inventory & Custody',
       leaves: 'Leaves & Requests',
       payroll: 'Payroll & Payslips',

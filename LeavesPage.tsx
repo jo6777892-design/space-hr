@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, FileText, Upload, X } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
+import { AdvancesPanel } from './AdvancesPanel';
 import { Company, Employee, LeaveRequest, RequestStatus } from './database';
 
 const MAX_CERTIFICATE_SIZE = 5 * 1024 * 1024;
@@ -164,6 +165,7 @@ export function LeavesPage() {
 
   return (
     <div className="space-y-6">
+      <AdvancesPanel />
       {isHr && (
         <form onSubmit={saveHrEmail} className="bg-white p-4 rounded-2xl border border-silver-200 dark:border-charcoal-700 space-y-3">
           <div>

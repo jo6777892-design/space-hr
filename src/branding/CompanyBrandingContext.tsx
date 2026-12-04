@@ -71,7 +71,7 @@ const dropCache = (companyId: string) => {
 };
 
 export function CompanyBrandingProvider({ children }: { children: React.ReactNode }) {
-  const { profile, company } = useAuth();
+  const { profile, company, branch } = useAuth();
   const companyId = profile?.company_id ?? null;
   const enabled = !!profile && profile.role !== 'owner' && !company?.is_platform_owner_company;
 
@@ -185,8 +185,26 @@ export function CompanyBrandingProvider({ children }: { children: React.ReactNod
     await load(companyId, seq);
   }, [enabled, companyId, load]);
 
+  // A branch can have its own logo: staff working in that branch see it instead of the company logo.
+  const branchLogoPath = enabled ? branch?.logo_path ?? null : null;
+  const [branchLogoUrl, setBranchLogoUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setBranchLogoUrl(null);
+    if (!branchLogoPath) return;
+    supabase.storage
+      .from(LOGO_BUCKET)
+      .createSignedUrl(branchLogoPath, LOGO_URL_TTL_SECONDS)
+      .then(({ data }) => {
+        if (!cancelled) setBranchLogoUrl(data?.signedUrl ?? null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [branchLogoPath]);
+
   return (
-    <CompanyBrandingContext.Provider value={{ branding, theme, logoUrl, ready, enabled, reload }}>
+    <CompanyBrandingContext.Provider value={{ branding, theme, logoUrl: branchLogoUrl ?? logoUrl, ready, enabled, reload }}>
       {children}
     </CompanyBrandingContext.Provider>
   );

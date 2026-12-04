@@ -41,7 +41,7 @@ export function SchedulesPage() {
   const ar = locale === 'ar';
   const role = profile?.role;
   const canEditOthers = role === 'hr' || role === 'manager';
-  const canRequest = canEditOthers || role === 'employee';
+  const canRequest = canEditOthers || role === 'employee' || role === 'cashier';
 
   const [weekStart, setWeekStart] = useState<Date>(() => startOfWeek(new Date()));
   const [employees, setEmployees] = useState<Employee[]>([]);

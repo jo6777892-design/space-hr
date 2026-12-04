@@ -3,6 +3,7 @@ import { Calculator, CheckCircle2, Download, Save } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { exportToExcelCsv } from './exportCsv';
+import { AdvancesPanel } from './AdvancesPanel';
 import {
   AdjustmentType,
   Employee,
@@ -38,6 +39,7 @@ export function PayrollPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [salaries, setSalaries] = useState<Record<string, EmployeeCompensation>>({});
   const [salaryDraft, setSalaryDraft] = useState<Record<string, string>>({});
+  const [bonusDraft, setBonusDraft] = useState<Record<string, string>>({});
   const [adjustments, setAdjustments] = useState<PayrollAdjustment[]>([]);
   const [runs, setRuns] = useState<PayrollRun[]>([]);
   const [items, setItems] = useState<PayrollItem[]>([]);
@@ -117,18 +119,29 @@ export function PayrollPage() {
   };
 
   const saveSalary = async (employeeId: string) => {
-    const value = salaryDraft[employeeId];
-    if (value === undefined || value === '') return;
-    const { error } = await supabase.rpc('set_employee_salary', { p_employee: employeeId, p_base_salary: Number(value) });
+    const value = salaryDraft[employeeId] ?? (salaries[employeeId]?.base_salary != null ? String(salaries[employeeId].base_salary) : undefined);
+    const bonus = bonusDraft[employeeId];
+    if (value === undefined || value === '') {
+      setMessage({ kind: 'error', text: ar ? 'حدد الراتب الأساسي أولاً.' : 'Set the base salary first.' });
+      return;
+    }
+    const { error } = await supabase.rpc('set_employee_salary', {
+      p_employee: employeeId,
+      p_base_salary: Number(value),
+      p_currency: salaries[employeeId]?.currency || 'EGP',
+      p_monthly_bonus: bonus === undefined || bonus === '' ? null : Number(bonus),
+    });
     if (error) {
       setMessage({ kind: 'error', text: error.message });
       return;
     }
-    setSalaryDraft((d) => {
+    const drop = (d: Record<string, string>) => {
       const next = { ...d };
       delete next[employeeId];
       return next;
-    });
+    };
+    setSalaryDraft(drop);
+    setBonusDraft(drop);
     await loadData();
     await calculate();
   };
@@ -172,6 +185,8 @@ export function PayrollPage() {
         ar ? 'خصم المخالفات' : 'Violation deduction',
         ar ? 'ساعات إضافي معتمدة' : 'Overtime h',
         ar ? 'قيمة الإضافي' : 'Overtime amount',
+        ar ? 'البونص الشهري المستحق' : 'Monthly bonus earned',
+        ar ? 'خصم سلف' : 'Advance deduction',
         ar ? 'مكافآت' : 'Bonuses',
         ar ? 'جزاءات' : 'Penalties',
         ar ? 'استقطاعات يدوية' : 'Manual deductions',
@@ -181,7 +196,7 @@ export function PayrollPage() {
       calc.map((r) => [
         r.employee_code, r.full_name, r.base_salary, r.working_days, r.daily_rate, r.scheduled_hours, r.worked_hours,
         r.short_hours_deduction, r.absence_days, r.absence_deduction, r.warnings_count, r.violation_deduction_days,
-        r.violation_deduction, r.overtime_hours, r.overtime_amount, r.bonuses, r.penalties, r.manual_deductions, r.total_deductions, r.net_salary,
+        r.violation_deduction, r.overtime_hours, r.overtime_amount, r.target_bonus, r.advance_deduction, r.bonuses, r.penalties, r.manual_deductions, r.total_deductions, r.net_salary,
       ])
     );
   };
@@ -276,6 +291,12 @@ export function PayrollPage() {
               )}
               {Number(me.overtime_pending_hours) > 0 &&
                 line(ar ? 'إضافي بانتظار موافقة المدير' : 'Overtime awaiting approval', `${num(me.overtime_pending_hours)} ${ar ? 'ساعة' : 'h'}`, 'text-amber-600')}
+              {Number(me.monthly_bonus) > 0 &&
+                line(
+                  ar ? `البونص الشهري المستحق (من ${money(me.monthly_bonus)})` : `Monthly bonus earned (of ${money(me.monthly_bonus)})`,
+                  money(me.target_bonus),
+                  'text-emerald-700 dark:text-emerald-400'
+                )}
               {line(ar ? 'مكافآت' : 'Bonuses', money(me.bonuses), 'text-emerald-700 dark:text-emerald-400')}
             </div>
             <div className={`${card} p-4`}>
@@ -299,6 +320,8 @@ export function PayrollPage() {
               )}
               {me.not_employed_days > 0 &&
                 line(ar ? 'أيام قبل تاريخ التعيين' : 'Days before hire date', money(me.not_employed_deduction), 'text-rose-700')}
+              {Number(me.advance_deduction) > 0 &&
+                line(ar ? 'سلفة معتمدة' : 'Approved advance', money(me.advance_deduction), 'text-rose-700 dark:text-rose-400')}
               {line(ar ? 'جزاءات' : 'Penalties', money(me.penalties), 'text-rose-700 dark:text-rose-400')}
               {line(ar ? 'استقطاعات أخرى' : 'Other deductions', money(me.manual_deductions), 'text-rose-700 dark:text-rose-400')}
               {line(ar ? 'إنذارات هذا الشهر' : 'Warnings this month', num(me.warnings_count), 'text-amber-700')}
@@ -410,8 +433,8 @@ export function PayrollPage() {
                 <th className="p-2 text-start">{ar ? 'غياب X' : 'Absence X'}</th>
                 <th className="p-2 text-start">{ar ? 'إنذارات / خصم مخالفات' : 'Warnings / violations'}</th>
                 <th className="p-2 text-start">{ar ? 'إضافي معتمد' : 'Overtime'}</th>
-                <th className="p-2 text-start">{ar ? 'مكافآت' : 'Bonuses'}</th>
-                <th className="p-2 text-start">{ar ? 'جزاءات واستقطاعات' : 'Penalties & other'}</th>
+                <th className="p-2 text-start">{ar ? 'مكافآت وبونص' : 'Bonuses'}</th>
+                <th className="p-2 text-start">{ar ? 'جزاءات وسلف واستقطاعات' : 'Penalties, advances & other'}</th>
                 <th className="p-2 text-start">{ar ? 'الصافي' : 'Net'}</th>
               </tr>
             </thead>
@@ -448,8 +471,18 @@ export function PayrollPage() {
                         <div className="text-[11px] text-amber-600">{ar ? `${num(r.overtime_pending_hours)} س بانتظار الموافقة` : `${num(r.overtime_pending_hours)} h pending`}</div>
                       )}
                     </td>
-                    <td className="p-2 text-emerald-700">{money(r.bonuses)}</td>
-                    <td className="p-2 text-rose-700">{money(Number(r.penalties) + Number(r.manual_deductions) + Number(r.not_employed_deduction))}</td>
+                    <td className="p-2 text-emerald-700">
+                      {money(Number(r.bonuses) + Number(r.target_bonus))}
+                      {Number(r.monthly_bonus) > 0 && (
+                        <div className="text-[11px] text-silver-500">{ar ? `بونص شهري ${money(r.target_bonus)} من ${money(r.monthly_bonus)}` : `Bonus ${money(r.target_bonus)} of ${money(r.monthly_bonus)}`}</div>
+                      )}
+                    </td>
+                    <td className="p-2 text-rose-700">
+                      {money(Number(r.penalties) + Number(r.manual_deductions) + Number(r.not_employed_deduction) + Number(r.advance_deduction))}
+                      {Number(r.advance_deduction) > 0 && (
+                        <div className="text-[11px] text-silver-500">{ar ? `منها سلفة ${money(r.advance_deduction)}` : `incl. advance ${money(r.advance_deduction)}`}</div>
+                      )}
+                    </td>
                     <td className="p-2 font-bold">{money(r.net_salary)}</td>
                   </tr>
                 ))
@@ -468,8 +501,12 @@ export function PayrollPage() {
         {/* Salaries */}
         <div className={`${card} overflow-hidden`}>
           <div className="p-4 border-b border-silver-200 dark:border-charcoal-700">
-            <h3 className="font-bold">{ar ? 'الرواتب الأساسية' : 'Base salaries'}</h3>
-            <p className="text-xs text-silver-500 mt-1">{ar ? 'يحددها الموارد البشرية أو المحاسب.' : 'Set by HR or the accountant.'}</p>
+            <h3 className="font-bold">{ar ? 'الرواتب الأساسية والبونص الشهري' : 'Base salaries & monthly bonus'}</h3>
+            <p className="text-xs text-silver-500 mt-1">
+              {ar
+                ? 'يحددها المالك أو المحاسب. البونص الشهري يُصرف حسب بنود صفحة "المبيعات والتارجت والبونص".'
+                : 'Set by the owner or accountant. The monthly bonus is paid according to the items on the Sales page.'}
+            </p>
           </div>
           <div className="max-h-96 overflow-y-auto divide-y divide-silver-100 dark:divide-charcoal-800">
             {employees.filter((e) => e.is_active).map((emp) => (
@@ -481,12 +518,23 @@ export function PayrollPage() {
                   step="0.01"
                   value={salaryDraft[emp.id] ?? (salaries[emp.id]?.base_salary ?? '')}
                   placeholder={ar ? 'الراتب' : 'Salary'}
+                  title={ar ? 'الراتب الأساسي' : 'Base salary'}
                   onChange={(e) => setSalaryDraft({ ...salaryDraft, [emp.id]: e.target.value })}
-                  className={`${input} w-32 py-1.5`}
+                  className={`${input} w-28 py-1.5`}
+                />
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={bonusDraft[emp.id] ?? (salaries[emp.id]?.monthly_bonus ?? '')}
+                  placeholder={ar ? 'البونص' : 'Bonus'}
+                  title={ar ? 'البونص الشهري' : 'Monthly bonus'}
+                  onChange={(e) => setBonusDraft({ ...bonusDraft, [emp.id]: e.target.value })}
+                  className={`${input} w-24 py-1.5`}
                 />
                 <button
                   type="button"
-                  disabled={salaryDraft[emp.id] === undefined}
+                  disabled={salaryDraft[emp.id] === undefined && bonusDraft[emp.id] === undefined}
                   onClick={() => saveSalary(emp.id)}
                   className="px-3 py-1.5 rounded-lg bg-charcoal-900 dark:bg-gold-500 text-white text-xs disabled:opacity-30"
                 >
@@ -551,6 +599,7 @@ export function PayrollPage() {
           </div>
         </form>
       </div>
+      {profile?.role === 'accountant' && <AdvancesPanel />}
     </div>
   );
 }
