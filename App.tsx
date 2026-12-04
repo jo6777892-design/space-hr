@@ -9,6 +9,8 @@ import { LeavesPage } from './LeavesPage';
 import { PayrollPage } from './PayrollPage';
 import { ReportsPage } from './ReportsPage';
 import { NotificationsPage } from './NotificationsPage';
+import { SchedulesPage } from './SchedulesPage';
+import { SetPasswordPage } from './SetPasswordPage';
 import { PlatformOwnerPage } from './src/pages/PlatformOwnerPage';
 import { CompanySubscriptionPage } from './src/pages/CompanySubscriptionPage';
 import { ProfileSettingsPage } from './src/pages/ProfileSettingsPage';
@@ -16,7 +18,7 @@ import { canAccessPage, getDefaultPageForRole, PageKey } from './src/config/rbac
 import { supabase } from './supabase';
 
 function AppShell() {
-  const { session, profile, loading, t } = useAuth();
+  const { session, profile, loading, t, needsPassword } = useAuth();
   const [activePage, setActivePage] = useState<PageKey>('dashboard');
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -52,6 +54,10 @@ function AppShell() {
     );
   }
 
+  if (session && needsPassword) {
+    return <SetPasswordPage />;
+  }
+
   if (!session || !profile) {
     return <AuthPage />;
   }
@@ -66,6 +72,7 @@ function AppShell() {
       {safePage === 'platform' && <PlatformOwnerPage />}
       {safePage === 'employees' && <EmployeesPage />}
       {safePage === 'attendance' && <AttendancePage />}
+      {safePage === 'schedules' && <SchedulesPage />}
       {safePage === 'leaves' && <LeavesPage />}
       {safePage === 'payroll' && <PayrollPage />}
       {safePage === 'reports' && <ReportsPage />}

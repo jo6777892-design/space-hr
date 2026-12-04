@@ -1,8 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Copy, Link2, MessageCircle, Plus, Send } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { Branch, Department, Employee, Shift } from './database';
+
+type InvitationRow = { id: string; email: string; employee_id: string | null; accepted_at: string | null; role: string };
+type InviteResult = {
+  name: string;
+  status: string;
+  link?: string;
+  email?: string;
+  emailSent?: boolean;
+  message?: string;
+};
 
 export function EmployeesPage() {
   const { profile, company, t, locale } = useAuth();
@@ -31,7 +41,13 @@ export function EmployeesPage() {
     phone: '',
     department_id: '',
     shift_id: '',
+    role: 'employee',
+    branch_id: '',
   });
+  const [invitations, setInvitations] = useState<InvitationRow[]>([]);
+  const [inviteResult, setInviteResult] = useState<InviteResult | null>(null);
+  const [sendingInviteFor, setSendingInviteFor] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [formMessage, setFormMessage] = useState<string | null>(null);
   const [savingEmployee, setSavingEmployee] = useState(false);
 
@@ -46,6 +62,43 @@ export function EmployeesPage() {
     setDepartments((depts as Department[]) || []);
     setShifts((shs as Shift[]) || []);
     setBranches((brs as Branch[]) || []);
+    if (profile?.role === 'hr') {
+      const { data: invs } = await supabase
+        .from('company_invitations')
+        .select('id, email, employee_id, accepted_at, role')
+        .order('created_at', { ascending: false });
+      setInvitations((invs as InvitationRow[]) || []);
+    }
+  };
+
+  const sendInvite = async (employeeId: string, name: string) => {
+    setSendingInviteFor(employeeId);
+    setCopied(false);
+    const appUrl = `${import.meta.env.BASE_URL}`;
+    const { data, error } = await supabase.functions.invoke('send-invite', {
+      body: { employee_id: employeeId, app_url: appUrl },
+    });
+    setSendingInviteFor(null);
+    if (error) {
+      let detail = error.message;
+      try {
+        const body = await (error as { context?: Response }).context?.json();
+        if (body?.error) detail = body.error;
+      } catch {
+        // ignore
+      }
+      setInviteResult({ name, status: 'error', message: detail });
+      return;
+    }
+    const res = data as { status: string; activation_link?: string; email?: string; email_sent?: boolean; message?: string };
+    setInviteResult({
+      name,
+      status: res.status,
+      link: res.activation_link,
+      email: res.email,
+      emailSent: res.email_sent,
+      message: res.message,
+    });
   };
 
   useEffect(() => {
@@ -93,7 +146,7 @@ export function EmployeesPage() {
     if (!company) return;
     setSavingEmployee(true);
     setFormMessage(null);
-    const { error } = await supabase.rpc('create_employee_with_invitation', {
+    const { data: newEmployeeId, error } = await supabase.rpc('create_employee_with_invitation', {
       p_employee_code: empForm.employee_code.trim(),
       p_full_name: empForm.full_name.trim(),
       p_job_title: empForm.job_title.trim(),
@@ -101,12 +154,15 @@ export function EmployeesPage() {
       p_phone: empForm.phone.trim() || null,
       p_department_id: empForm.department_id || null,
       p_shift_id: empForm.shift_id || null,
+      p_role: empForm.role,
+      p_branch_id: empForm.branch_id || null,
     });
     setSavingEmployee(false);
     if (error) {
       setFormMessage((locale === 'ar' ? 'تعذر إضافة الموظف: ' : 'Could not add employee: ') + error.message);
       return;
     }
+    const newName = empForm.full_name.trim();
     setEmpForm({
       employee_code: '',
       full_name: '',
@@ -115,13 +171,17 @@ export function EmployeesPage() {
       phone: '',
       department_id: '',
       shift_id: '',
+      role: 'employee',
+      branch_id: '',
     });
     setFormMessage(
       locale === 'ar'
-        ? 'تمت إضافة الموظف وتجهيز دعوة حسابه. يفتح الموظف رابط النظام ويختار «إنشاء حساب» بنفس البريد المسجل.'
-        : 'Employee added and account invitation prepared. The employee can open the app and choose Sign up using this email.'
+        ? 'تمت إضافة الموظف وإنشاء حسابه. جارٍ تجهيز رابط التفعيل...'
+        : 'Employee added and account created. Preparing activation link...'
     );
     await loadData();
+    if (newEmployeeId) await sendInvite(newEmployeeId as string, newName);
+    setFormMessage(null);
   };
 
   const filtered = employees.filter(
@@ -274,6 +334,30 @@ export function EmployeesPage() {
                   ))}
                 </select>
               </div>
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={empForm.role}
+                  onChange={(e) => setEmpForm({ ...empForm, role: e.target.value })}
+                  className="px-2 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm"
+                  title={locale === 'ar' ? 'صلاحية الحساب' : 'Account role'}
+                >
+                  <option value="employee">{locale === 'ar' ? 'صلاحية: موظف' : 'Role: Employee'}</option>
+                  <option value="manager">{locale === 'ar' ? 'صلاحية: مدير' : 'Role: Manager'}</option>
+                  <option value="accountant">{locale === 'ar' ? 'صلاحية: محاسب' : 'Role: Accountant'}</option>
+                </select>
+                <select
+                  value={empForm.branch_id}
+                  onChange={(e) => setEmpForm({ ...empForm, branch_id: e.target.value })}
+                  className="px-2 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm"
+                >
+                  <option value="">{locale === 'ar' ? 'الفرع' : 'Branch'}</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <button
                 type="submit"
                 disabled={savingEmployee}
@@ -284,6 +368,79 @@ export function EmployeesPage() {
               {formMessage && <p role="status" className="text-xs text-gold-600 dark:text-gold-400">{formMessage}</p>}
             </form>
           </div>
+
+          {inviteResult && (
+            <div
+              className={`p-4 rounded-2xl border space-y-2 ${
+                inviteResult.status === 'error'
+                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800'
+                  : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <h4 className="font-bold text-sm flex items-center gap-1.5">
+                  <Link2 className="w-4 h-4" />
+                  {inviteResult.status === 'link_created'
+                    ? locale === 'ar'
+                      ? `تم إنشاء حساب ${inviteResult.name} — أرسل له رابط التفعيل`
+                      : `Account created for ${inviteResult.name} — send the activation link`
+                    : inviteResult.status === 'error'
+                    ? locale === 'ar'
+                      ? 'تعذر تجهيز رابط التفعيل'
+                      : 'Could not prepare the activation link'
+                    : inviteResult.name}
+                </h4>
+                <button type="button" onClick={() => setInviteResult(null)} className="text-xs text-silver-500">
+                  ✕
+                </button>
+              </div>
+              {inviteResult.message && <p className="text-xs">{inviteResult.message}</p>}
+              {inviteResult.link && (
+                <>
+                  <p className="text-xs text-silver-600 dark:text-silver-300">
+                    {inviteResult.emailSent
+                      ? locale === 'ar'
+                        ? `تم إرسال الرابط إلى ${inviteResult.email}. يمكنك أيضًا مشاركته مباشرة:`
+                        : `Link emailed to ${inviteResult.email}. You can also share it directly:`
+                      : locale === 'ar'
+                      ? 'شارك هذا الرابط مع الموظف (واتساب أو أي وسيلة). عند فتحه يختار كلمة المرور ويدخل مباشرة إلى حسابه. الرابط صالح لمرة واحدة ولمدة محدودة.'
+                      : 'Share this link with the employee. Opening it lets them set a password and sign in. One-time use, limited validity.'}
+                  </p>
+                  <input
+                    readOnly
+                    value={inviteResult.link}
+                    dir="ltr"
+                    onFocus={(e) => e.target.select()}
+                    className="w-full px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 bg-white dark:bg-charcoal-800 text-[11px] font-mono"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(inviteResult.link || '');
+                        setCopied(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-charcoal-900 dark:bg-gold-500 text-white dark:text-charcoal-950 text-xs font-bold"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {copied ? (locale === 'ar' ? 'تم النسخ' : 'Copied') : locale === 'ar' ? 'نسخ الرابط' : 'Copy link'}
+                    </button>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(
+                        (locale === 'ar' ? 'رابط تفعيل حسابك على SPACE HR: ' : 'Your SPACE HR activation link: ') + inviteResult.link
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      {locale === 'ar' ? 'إرسال واتساب' : 'WhatsApp'}
+                    </a>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </>
       )}
 
@@ -310,12 +467,13 @@ export function EmployeesPage() {
                 <th className="p-3 text-start">{locale === 'ar' ? 'الوظيفة' : 'Job Title'}</th>
                 <th className="p-3 text-start">{locale === 'ar' ? 'القسم' : 'Department'}</th>
                 <th className="p-3 text-start">{locale === 'ar' ? 'الوردية' : 'Shift'}</th>
+                {profile?.role === 'hr' && <th className="p-3 text-start">{locale === 'ar' ? 'الحساب' : 'Account'}</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="p-6 text-center text-slate-400">
+                  <td colSpan={6} className="p-6 text-center text-slate-400">
                     {t.common.noData}
                   </td>
                 </tr>
@@ -331,6 +489,31 @@ export function EmployeesPage() {
                     <td className="p-3 text-silver-500 dark:text-silver-300">
                       {shifts.find((s) => s.id === emp.shift_id)?.name || '—'}
                     </td>
+                    {profile?.role === 'hr' && (
+                      <td className="p-3 text-xs">
+                        {emp.profile_id ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 font-semibold">
+                            {locale === 'ar' ? 'مفعّل' : 'Active'}
+                          </span>
+                        ) : invitations.some((i) => i.employee_id === emp.id) ? (
+                          <button
+                            type="button"
+                            disabled={sendingInviteFor === emp.id}
+                            onClick={() => sendInvite(emp.id, emp.full_name)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-amber-300 text-amber-700 dark:text-amber-300 font-semibold disabled:opacity-50"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            {sendingInviteFor === emp.id
+                              ? t.common.loading
+                              : locale === 'ar'
+                              ? 'رابط التفعيل'
+                              : 'Activation link'}
+                          </button>
+                        ) : (
+                          <span className="text-silver-400">{locale === 'ar' ? 'بدون حساب' : 'No account'}</span>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

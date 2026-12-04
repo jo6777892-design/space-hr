@@ -13,12 +13,48 @@ interface AuthContextValue {
   locale: Locale;
   t: (typeof translations)[Locale];
   loading: boolean;
+  needsPassword: boolean;
+  linkError: string | null;
+  finishPasswordSetup: () => void;
   setLocale: (locale: Locale) => void;
   refreshProfile: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+const NEEDS_PASSWORD_KEY = 'space_hr_needs_password';
+const ACTIVATION_TYPES = ['invite', 'magiclink', 'recovery', 'signup', 'email'] as const;
+type ActivationType = (typeof ACTIVATION_TYPES)[number];
+
+// Activation / recovery links arrive as ?token_hash=...&type=...
+// Verified once per page load (guards against React StrictMode running effects twice).
+let activationPromise: Promise<string | null> | null = null;
+function consumeActivationLink(): Promise<string | null> {
+  if (activationPromise) return activationPromise;
+  activationPromise = (async () => {
+    const params = new URLSearchParams(window.location.search);
+    const tokenHash = params.get('token_hash');
+    const type = params.get('type') as ActivationType | null;
+    if (!tokenHash || !type || !ACTIVATION_TYPES.includes(type)) return null;
+
+    params.delete('token_hash');
+    params.delete('type');
+    const rest = params.toString();
+    window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash);
+
+    await supabase.auth.signOut({ scope: 'local' });
+    const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+    if (error) return 'error';
+    try {
+      sessionStorage.setItem(NEEDS_PASSWORD_KEY, '1');
+    } catch {
+      // ignore
+    }
+    return 'ok';
+  })();
+  return activationPromise;
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -35,6 +71,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   });
   const [loading, setLoading] = useState(true);
+  const [needsPassword, setNeedsPassword] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(NEEDS_PASSWORD_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [linkError, setLinkError] = useState<string | null>(null);
+
+  const finishPasswordSetup = () => {
+    try {
+      sessionStorage.removeItem(NEEDS_PASSWORD_KEY);
+    } catch {
+      // ignore
+    }
+    setNeedsPassword(false);
+  };
 
   const setLocale = (next: Locale) => {
     setLocaleState(next);
@@ -101,28 +154,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setLocale(locale);
-    supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
-      setSession(currentSession);
-      if (currentSession?.user?.id) {
-        loadUserContext(currentSession.user.id).finally(() => setLoading(false));
-      } else {
-        setLoading(false);
-      }
-    });
+    consumeActivationLink()
+      .then((result) => {
+        if (result === 'error') {
+          setLinkError('expired');
+        } else if (result === 'ok') {
+          setNeedsPassword(true);
+        }
+        return supabase.auth.getSession();
+      })
+      .then(({ data: { session: currentSession } }) => {
+        setSession(currentSession);
+        if (currentSession?.user?.id) {
+          loadUserContext(currentSession.user.id).finally(() => setLoading(false));
+        } else {
+          setLoading(false);
+        }
+      });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
+      if (event === 'PASSWORD_RECOVERY') {
+        setNeedsPassword(true);
+      }
       if (nextSession?.user?.id) {
-        loadUserContext(nextSession.user.id);
-        if (event === 'SIGNED_IN') {
-          supabase.rpc('write_audit_log', {
-            p_action: 'user_signed_in',
-            p_entity_type: 'auth',
-            p_entity_id: nextSession.user.id,
-          }).then(() => undefined, () => undefined);
-        }
+        const userId = nextSession.user.id;
+        // Defer Supabase calls out of the auth callback to avoid deadlocks.
+        setTimeout(() => {
+          loadUserContext(userId);
+          if (event === 'SIGNED_IN') {
+            supabase.rpc('log_my_sign_in').then(() => undefined, () => undefined);
+          }
+        }, 0);
       } else {
         setProfile(null);
         setCompany(null);
@@ -135,6 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = async () => {
+    finishPasswordSetup();
     await supabase.auth.signOut();
   };
 
@@ -149,6 +215,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         locale,
         t: translations[locale],
         loading,
+        needsPassword,
+        linkError,
+        finishPasswordSetup,
         setLocale,
         refreshProfile,
         signOut,

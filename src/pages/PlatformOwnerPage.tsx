@@ -15,6 +15,7 @@ export function PlatformOwnerPage() {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [activationLink, setActivationLink] = useState<string | null>(null);
 
   // New Plan Form
   const [planCode, setPlanCode] = useState('');
@@ -61,25 +62,44 @@ export function PlatformOwnerPage() {
   const reviewRequest = async (id: string, decision: 'approved' | 'rejected') => {
     setError(null);
     setMessage(null);
-    const { error: rpcErr } = await supabase.rpc('review_company_registration', {
+    setActivationLink(null);
+    const { data: result, error: rpcErr } = await supabase.rpc('review_company_registration', {
       p_request_id: id,
       p_decision: decision,
       p_rejection_reason: decision === 'rejected' ? 'Rejected by platform owner' : null,
     });
     if (rpcErr) {
       setError(rpcErr.message);
-    } else {
-      setMessage(
-        decision === 'approved'
-          ? locale === 'ar'
-            ? 'تمت الموافقة وإنشاء الشركة ودعوة المسؤول'
-            : 'Company provisioned and HR admin invited'
-          : locale === 'ar'
-          ? 'تم رفض الطلب'
-          : 'Request rejected'
-      );
-      await loadAll();
+      return;
     }
+    let extra = '';
+    const invitationId = (result as { invitation_id?: string } | null)?.invitation_id;
+    if (decision === 'approved' && invitationId) {
+      const { data: inv, error: invErr } = await supabase.functions.invoke('send-invite', {
+        body: { invitation_id: invitationId, app_url: `${window.location.origin}${import.meta.env.BASE_URL}` },
+      });
+      const res = inv as { activation_link?: string; email_sent?: boolean; message?: string } | null;
+      if (invErr) {
+        extra = locale === 'ar' ? ' — تعذر إنشاء رابط التفعيل، حاول مرة أخرى.' : ' — could not create the activation link.';
+      } else if (res?.activation_link) {
+        setActivationLink(res.activation_link);
+        extra = res.email_sent
+          ? locale === 'ar' ? ' — وتم إرسال رابط التفعيل بالبريد.' : ' — activation link emailed.'
+          : locale === 'ar' ? ' — أرسل رابط التفعيل أدناه لمسؤول الشركة.' : ' — send the activation link below to the admin.';
+      } else if (res?.message) {
+        extra = ` — ${res.message}`;
+      }
+    }
+    setMessage(
+      (decision === 'approved'
+        ? locale === 'ar'
+          ? 'تمت الموافقة وإنشاء الشركة وحساب المسؤول'
+          : 'Company provisioned and admin account created'
+        : locale === 'ar'
+        ? 'تم رفض الطلب'
+        : 'Request rejected') + extra
+    );
+    await loadAll();
   };
 
   const handleCreatePlan = async (e: React.FormEvent) => {
@@ -134,6 +154,34 @@ export function PlatformOwnerPage() {
 
       {error && <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-xs">{error}</div>}
       {message && <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs">{message}</div>}
+      {activationLink && (
+        <div className="p-3 rounded-xl border border-emerald-200 dark:border-emerald-800 space-y-2">
+          <input
+            readOnly
+            dir="ltr"
+            value={activationLink}
+            onFocus={(e) => e.target.select()}
+            className="w-full px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 bg-white dark:bg-charcoal-800 text-[11px] font-mono"
+          />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => navigator.clipboard.writeText(activationLink)}
+              className="px-3 py-1.5 rounded-lg bg-charcoal-900 dark:bg-gold-500 text-white dark:text-charcoal-950 text-xs font-bold"
+            >
+              {locale === 'ar' ? 'نسخ الرابط' : 'Copy link'}
+            </button>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(activationLink)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold"
+            >
+              WhatsApp
+            </a>
+          </div>
+        </div>
+      )}
 
       {tab === 'companies' && (
         <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 overflow-x-auto">

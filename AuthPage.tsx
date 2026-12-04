@@ -9,7 +9,7 @@ import { SubscriptionPlan } from './database';
 type AuthTab = 'login' | 'register_company' | 'owner_setup';
 
 export function AuthPage() {
-  const { session, profile, t, locale, setLocale, signOut, refreshProfile } = useAuth();
+  const { session, profile, t, locale, setLocale, signOut, refreshProfile, linkError } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
   const [tab, setTab] = useState<AuthTab>('login');
@@ -78,7 +78,7 @@ export function AuthPage() {
     setLoading(true);
     try {
       const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: window.location.origin,
+        redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}`,
       });
       if (resetErr) throw resetErr;
       setSuccessMsg(t.auth.resetPasswordSent);
@@ -274,6 +274,13 @@ export function AuthPage() {
         </div>
 
         <div className="p-6 space-y-4">
+          {linkError && (
+            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-medium">
+              {locale === 'ar'
+                ? 'رابط التفعيل غير صالح أو انتهت صلاحيته أو تم استخدامه من قبل. اطلب من الموارد البشرية إرسال رابط جديد.'
+                : 'This activation link is invalid, expired or already used. Ask HR to send a new link.'}
+            </div>
+          )}
           {error && (
             <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-medium">
               {error}

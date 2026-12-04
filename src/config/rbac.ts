@@ -5,6 +5,7 @@ export type PageKey =
   | 'platform'
   | 'employees'
   | 'attendance'
+  | 'schedules'
   | 'leaves'
   | 'payroll'
   | 'reports'
@@ -29,6 +30,7 @@ export const ROLE_ALLOWED_PAGES: Record<AppRole, PageKey[]> = {
     'dashboard',
     'employees',
     'attendance',
+    'schedules',
     'leaves',
     'payroll',
     'reports',
@@ -49,6 +51,7 @@ export const ROLE_ALLOWED_PAGES: Record<AppRole, PageKey[]> = {
     'dashboard',
     'employees',
     'attendance',
+    'schedules',
     'leaves',
     'reports',
     'notifications',
@@ -57,6 +60,7 @@ export const ROLE_ALLOWED_PAGES: Record<AppRole, PageKey[]> = {
   employee: [
     'dashboard',
     'attendance',
+    'schedules',
     'leaves',
     'payroll',
     'notifications',

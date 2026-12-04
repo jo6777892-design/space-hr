@@ -294,3 +294,52 @@ export interface AuditLog {
   metadata: Record<string, unknown>;
   created_at: string;
 }
+
+export interface EmployeeSchedule {
+  id: string;
+  company_id: string;
+  employee_id: string;
+  work_date: string;
+  shift_id: string | null;
+  is_day_off: boolean;
+  notes: string | null;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export interface ScheduleChangeItem {
+  employee_id: string;
+  work_date: string;
+  shift_id: string | null;
+  is_day_off: boolean;
+  action?: 'shift' | 'day_off' | 'clear';
+}
+
+export interface ScheduleChangeRequest {
+  id: string;
+  company_id: string;
+  requested_by: string | null;
+  requester_role: string | null;
+  items: ScheduleChangeItem[];
+  reason: string | null;
+  status: RequestStatus;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  created_at: string;
+}
+
+export interface ScheduleChangeLog {
+  id: string;
+  company_id: string;
+  employee_id: string;
+  work_date: string;
+  old_shift_id: string | null;
+  old_day_off: boolean | null;
+  new_shift_id: string | null;
+  new_day_off: boolean | null;
+  request_id: string | null;
+  requested_by: string | null;
+  approved_by: string | null;
+  created_at: string;
+}
