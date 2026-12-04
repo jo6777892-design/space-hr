@@ -14,6 +14,7 @@ import {
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { PageKey } from './src/config/rbac';
+import { useCompanyBranding } from './src/branding/CompanyBrandingContext';
 import { LeaveBalance, Shift } from './database';
 
 interface DashboardPageProps {
@@ -22,6 +23,9 @@ interface DashboardPageProps {
 
 export function DashboardPage({ onNavigate }: DashboardPageProps) {
   const { profile, company, employee, locale } = useAuth();
+  const { logoUrl: companyLogoUrl } = useCompanyBranding();
+  const [logoFailed, setLogoFailed] = useState(false);
+  useEffect(() => setLogoFailed(false), [companyLogoUrl]);
   const [stats, setStats] = useState({
     employees: 0,
     presentToday: 0,
@@ -215,18 +219,30 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
     <div className="space-y-6">
       {/* Fawry-inspired Hero Welcome Banner */}
       <div className="rounded-2xl bg-charcoal-900 text-white p-5 sm:p-6 border border-charcoal-700 shadow-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <span className="inline-block px-2.5 py-0.5 rounded-full bg-gold-500/20 text-gold-400 text-[11px] font-bold mb-2">
-            {company?.name || 'SPACE HR'}
-          </span>
-          <h1 className="text-xl sm:text-2xl font-bold">
-            {locale === 'ar' ? `مرحباً، ${profile?.full_name}` : `Welcome, ${profile?.full_name}`}
-          </h1>
-          <p className="text-xs sm:text-sm text-silver-300 mt-1">
-            {locale === 'ar'
-              ? 'ملخص سريع لحالة العمل والعمليات اليومية'
-              : 'Quick overview of today’s operations and key metrics'}
-          </p>
+        <div className="flex items-center gap-4 min-w-0">
+          {companyLogoUrl && !logoFailed && (
+            <div className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 rounded-2xl bg-white p-2 flex items-center justify-center overflow-hidden shadow-sm">
+              <img
+                src={companyLogoUrl}
+                alt={company?.name || ''}
+                onError={() => setLogoFailed(true)}
+                className="max-w-full max-h-full object-contain"
+              />
+            </div>
+          )}
+          <div className="min-w-0">
+            <span className="inline-block px-2.5 py-0.5 rounded-full bg-gold-500/20 text-gold-400 text-[11px] font-bold mb-2">
+              {company?.name || 'SPACE HR'}
+            </span>
+            <h1 className="text-xl sm:text-2xl font-bold">
+              {locale === 'ar' ? `مرحباً، ${profile?.full_name}` : `Welcome, ${profile?.full_name}`}
+            </h1>
+            <p className="text-xs sm:text-sm text-silver-300 mt-1">
+              {locale === 'ar'
+                ? 'ملخص سريع لحالة العمل والعمليات اليومية'
+                : 'Quick overview of today’s operations and key metrics'}
+            </p>
+          </div>
         </div>
         {myShift && (
           <button
