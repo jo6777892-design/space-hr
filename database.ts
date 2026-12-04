@@ -489,11 +489,13 @@ export interface SubscriptionPlan {
   monthly_price: number;
   annual_price: number;
   currency: string;
-  max_employees: number;
-  max_branches: number;
+  max_employees: number | null;
+  max_branches: number | null;
   features: string[];
   is_active: boolean;
   sort_order: number;
+  is_custom_price?: boolean;
+  updated_at?: string;
 }
 
 export interface CompanySubscription {

@@ -5,6 +5,7 @@ import { useAuth } from '../../AuthContext';
 import { AuditLog, BranchLocationChange, Company, CompanyRegistrationRequest, SubscriptionPlan } from '../../database';
 import { useToastMessage } from '../components/Toast';
 import { fmtDateTime } from '../utils/format';
+import { AddCompanyPanel, CompanyPlanCell, CompanySub, DeleteCompanyButton, PlanEditor } from '../components/PlatformCompanyAdmin';
 
 type OwnerTab = 'companies' | 'requests' | 'locations' | 'plans' | 'permissions' | 'audit';
 type PlatformUser = { id: string; company_id: string | null; full_name: string; email: string; role: string };
@@ -22,6 +23,7 @@ export function PlatformOwnerPage() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [requests, setRequests] = useState<CompanyRegistrationRequest[]>([]);
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
+  const [subs, setSubs] = useState<Record<string, CompanySub>>({});
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   useToastMessage(message);
@@ -88,6 +90,11 @@ export function PlatformOwnerPage() {
     loadUsers();
     const { data: owners } = await supabase.from('profiles').select('id, company_id, full_name, email').eq('role', 'hr').order('full_name');
     setCompanyOwners((owners as { id: string; company_id: string; full_name: string; email: string }[]) || []);
+    supabase.from('company_subscriptions').select('company_id, plan_id, billing_cycle, status, ends_at, max_employees_override, max_branches_override').then(({ data }) => {
+      const m: Record<string, CompanySub> = {};
+      ((data as CompanySub[]) || []).forEach((r) => (m[r.company_id] = r));
+      setSubs(m);
+    });
     const [compRes, reqRes, planRes, auditRes, locRes, brRes] = await Promise.all([
       supabase.from('companies').select('*').order('created_at', { ascending: false }),
       supabase.from('company_registration_requests').select('*').order('created_at', { ascending: false }),
@@ -221,6 +228,7 @@ export function PlatformOwnerPage() {
       max_employees: Number(maxEmployees),
       max_branches: Number(maxBranches),
       is_active: true,
+      sort_order: plans.reduce((m, p) => Math.max(m, p.sort_order || 0), 0) + 1,
     });
     if (insErr) {
       setError(insErr.message);
@@ -290,6 +298,8 @@ export function PlatformOwnerPage() {
       )}
 
       {tab === 'companies' && (
+        <div className="space-y-3">
+        <AddCompanyPanel plans={plans} ar={locale === 'ar'} onCreated={(link) => { if (link) setActivationLink(link); loadAll(); }} />
         <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 overflow-x-auto">
           <table className="w-full text-sm text-start">
             <thead className="bg-silver-50 dark:bg-charcoal-800 text-xs text-silver-500">
@@ -297,6 +307,7 @@ export function PlatformOwnerPage() {
                 <th className="p-3 text-start">{locale === 'ar' ? 'الشركة' : 'Company'}</th>
                 <th className="p-3 text-start">{locale === 'ar' ? 'الكود' : 'Code'}</th>
                 <th className="p-3 text-start">{locale === 'ar' ? 'الحالة' : 'Status'}</th>
+                <th className="p-3 text-start">{locale === 'ar' ? 'الباقة' : 'Plan'}</th>
                 <th className="p-3 text-start">{locale === 'ar' ? 'الإجراء' : 'Action'}</th>
               </tr>
             </thead>
@@ -311,6 +322,9 @@ export function PlatformOwnerPage() {
                     }`}>
                       {c.status || 'active'}
                     </span>
+                  </td>
+                  <td className="p-3 align-top">
+                    <CompanyPlanCell key={(subs[c.id]?.plan_id || '') + (subs[c.id]?.status || '') + (subs[c.id]?.ends_at || '')} company={c} sub={subs[c.id]} plans={plans} ar={locale === 'ar'} onChanged={loadAll} />
                   </td>
                   <td className="p-3">
                     {!c.is_platform_owner_company && companyOwners.filter((o) => o.company_id === c.id).map((o) => (
@@ -335,11 +349,13 @@ export function PlatformOwnerPage() {
                           : locale === 'ar' ? 'تعليق' : 'Suspend'}
                       </button>
                     )}
+                    <span className="ms-2"><DeleteCompanyButton company={c} ar={locale === 'ar'} onDeleted={loadAll} /></span>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
         </div>
       )}
 
@@ -407,14 +423,9 @@ export function PlatformOwnerPage() {
             </button>
           </form>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {plans.map((p) => (
-              <div key={p.id} className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 p-5 space-y-2">
-                <div className="text-xs font-bold uppercase text-gold-500">{p.code}</div>
-                <div className="text-lg font-bold">{locale === 'ar' ? p.name_ar : p.name_en}</div>
-                <div className="text-2xl font-extrabold">{p.monthly_price} {p.currency}<span className="text-xs font-normal text-silver-500">/mo</span></div>
-                <div className="text-xs text-silver-500">{p.annual_price} {p.currency}/yr • {p.max_employees} employees • {p.max_branches} branches</div>
-              </div>
+              <PlanEditor key={p.id + p.updated_at} plan={p} ar={locale === 'ar'} onSaved={loadAll} />
             ))}
           </div>
         </div>

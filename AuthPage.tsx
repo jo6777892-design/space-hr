@@ -5,6 +5,8 @@ import { useAuth } from './AuthContext';
 import { BrandLogo } from './src/components/BrandLogo';
 import { useTheme } from './src/hooks/useTheme';
 import { SubscriptionPlan } from './database';
+import { WhatsAppIcon } from './src/components/WhatsAppIcon';
+import { DEVELOPER, SALES_PHONE_DISPLAY, bookingMessage, whatsappLink } from './src/config/contact';
 
 export type AuthTab = 'login' | 'register_company' | 'owner_setup';
 
@@ -462,7 +464,7 @@ export function AuthPage({ initialTab = 'login', onBack }: { initialTab?: AuthTa
                   {plans.length > 0 ? (
                     plans.map((p) => (
                       <option key={p.id} value={p.code}>
-                        {locale === 'ar' ? p.name_ar : p.name_en} ({p.monthly_price} {p.currency}/mo • {p.max_employees} emp)
+                        {locale === 'ar' ? p.name_ar : p.name_en} — {p.is_custom_price ? (locale === 'ar' ? 'حسب الاتفاق' : 'custom') : `${p.monthly_price} ${locale === 'ar' ? 'ج.م/شهر' : 'EGP/mo'}`}{p.max_employees != null ? ` • ${p.max_employees} ${locale === 'ar' ? 'موظف' : 'staff'}` : ''}
                       </option>
                     ))
                   ) : (
@@ -567,6 +569,45 @@ export function AuthPage({ initialTab = 'login', onBack }: { initialTab?: AuthTa
           )}
         </div>
       </div>
+
+      <a
+        href={whatsappLink(bookingMessage(locale === 'ar'))}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-4 w-full max-w-lg inline-flex items-center justify-center gap-2 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-sm shadow-lg shadow-emerald-500/20 transition"
+      >
+        <WhatsAppIcon className="w-5 h-5" />
+        {locale === 'ar' ? 'تواصل لحجز شركتك' : 'Book your company'}
+        <span dir="ltr" className="text-xs font-semibold opacity-90">({SALES_PHONE_DISPLAY})</span>
+      </a>
+
+      <DeveloperCredit ar={locale === 'ar'} />
+    </div>
+  );
+}
+
+/** "@forme" at the bottom of the login page; tapping it reveals the developer's site. */
+function DeveloperCredit({ ar }: { ar: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-5 flex flex-col items-center gap-2 text-xs text-silver-500">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="px-3 py-1 rounded-full border border-silver-300 dark:border-charcoal-700 font-bold text-charcoal-700 dark:text-silver-300 hover:border-gold-500 transition"
+        dir="ltr"
+      >
+        {DEVELOPER.handle}
+      </button>
+      {open && (
+        <div className="animate-page-in text-center rounded-2xl bg-white dark:bg-charcoal-900 border border-silver-200 dark:border-charcoal-700 px-4 py-3 shadow">
+          <div className="mb-1">{ar ? 'تطوير وبرمجة الموقع:' : 'Designed & developed by:'} <strong dir="ltr">forme</strong></div>
+          <a href={DEVELOPER.url} target="_blank" rel="noopener noreferrer" dir="ltr" className="font-semibold text-gold-600 dark:text-gold-400 underline break-all">
+            {DEVELOPER.url}
+          </a>
+        </div>
+      )}
     </div>
   );
 }

@@ -3,7 +3,6 @@ import {
   BarChart3,
   Building2,
   CalendarCheck,
-  Check,
   Fingerprint,
   Globe,
   MapPin,
@@ -19,23 +18,10 @@ import { supabase } from '../../supabase';
 import { useAuth } from '../../AuthContext';
 import { useTheme } from '../hooks/useTheme';
 import { BrandLogo } from '../components/BrandLogo';
-import { fmtNumber } from '../utils/format';
 import { SubscriptionPlan } from '../../database';
-
-const FEATURE_LABELS: Record<string, [string, string]> = {
-  attendance: ['حضور وانصراف بالبصمة', 'Attendance punches'],
-  geofencing: ['البصمة من مكان الفرع فقط', 'Branch geofencing'],
-  leaves: ['طلبات الإجازات', 'Leave requests'],
-  employees: ['ملفات الموظفين', 'Employee records'],
-  notifications: ['إشعارات فورية', 'Instant notifications'],
-  hr_requests: ['طلبات الموارد البشرية', 'HR requests'],
-  payroll: ['حساب المرتبات تلقائياً', 'Automatic payroll'],
-  reports: ['تقارير وتصدير Excel', 'Reports & Excel export'],
-  documents: ['المستندات والشهادات', 'Documents & certificates'],
-  email_notifications: ['إشعارات بالبريد', 'Email notifications'],
-  audit_logs: ['سجل كامل للعمليات', 'Full audit log'],
-  priority_support: ['دعم فني بأولوية', 'Priority support'],
-};
+import { PlanCards, PlanTerms } from '../components/PlanCards';
+import { WhatsAppIcon } from '../components/WhatsAppIcon';
+import { bookingMessage, whatsappLink } from '../config/contact';
 
 const FEATURES = [
   { icon: Fingerprint, ar: ['بصمة من الموبايل', 'الموظف يبصم من موبايله المعتمد بس، ومن مكان الفرع بالـ GPS.'], en: ['Phone punch', 'Staff punch from their approved phone, only at the branch (GPS).'] },
@@ -116,6 +102,10 @@ export function LandingPage({ onLogin, onRequestDemo }: { onLogin: () => void; o
               <button type="button" onClick={onRequestDemo} className="px-6 py-3 rounded-2xl bg-gold-500 text-charcoal-950 font-bold shadow-lg shadow-gold-500/30 hover:bg-gold-400 transition">
                 {ar ? 'اطلب تجربة لشركتك' : 'Request a trial'}
               </button>
+              <a href={whatsappLink(bookingMessage(ar))} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold transition">
+                <WhatsAppIcon className="w-5 h-5" />
+                {ar ? 'تواصل لحجز شركتك' : 'Book your company'}
+              </a>
               <button type="button" onClick={onLogin} className="px-6 py-3 rounded-2xl border border-silver-300 dark:border-charcoal-700 font-bold hover:border-gold-500 transition">
                 {ar ? 'عندي حساب' : 'I have an account'}
               </button>
@@ -188,37 +178,18 @@ export function LandingPage({ onLogin, onRequestDemo }: { onLogin: () => void; o
                 <button type="button" onClick={() => setAnnual(true)} className={`px-4 py-1.5 rounded-lg ${annual ? 'bg-white dark:bg-charcoal-700 shadow' : 'text-silver-500'}`}>{ar ? 'سنوي (شهرين هدية)' : 'Yearly (2 months free)'}</button>
               </div>
             </div>
-            <div className="mt-8 grid md:grid-cols-3 gap-4">
-              {plans.map((p, i) => {
-                const featured = plans.length === 3 ? i === 1 : false;
-                const features = Array.isArray(p.features) ? (p.features as string[]) : [];
-                return (
-                  <div key={p.id} className={`relative rounded-3xl p-6 border ${featured ? 'bg-charcoal-900 text-white border-gold-500 shadow-2xl md:-translate-y-2' : 'bg-silver-50 dark:bg-charcoal-950 border-silver-200 dark:border-charcoal-700'}`}>
-                    {featured && (
-                      <span className="absolute -top-3 start-6 px-3 py-0.5 rounded-full bg-gold-500 text-charcoal-950 text-xs font-bold">{ar ? 'الأكثر طلباً' : 'Most popular'}</span>
-                    )}
-                    <h3 className="font-bold text-lg">{ar ? p.name_ar : p.name_en}</h3>
-                    <div className="mt-3 flex items-end gap-1">
-                      <span className="text-4xl font-extrabold tabular-nums">{fmtNumber(annual ? p.annual_price : p.monthly_price, 0)}</span>
-                      <span className={`text-sm mb-1 ${featured ? 'text-silver-300' : 'text-silver-500'}`}>{ar ? `ج.م / ${annual ? 'سنة' : 'شهر'}` : `EGP / ${annual ? 'year' : 'month'}`}</span>
-                    </div>
-                    <div className={`mt-1 text-xs ${featured ? 'text-silver-300' : 'text-silver-500'}`}>
-                      {ar ? `حتى ${p.max_employees} موظف · ${p.max_branches} فرع` : `Up to ${p.max_employees} staff · ${p.max_branches} branches`}
-                    </div>
-                    <ul className="mt-5 space-y-2 text-sm">
-                      {features.map((f) => (
-                        <li key={f} className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                          {FEATURE_LABELS[f] ? (ar ? FEATURE_LABELS[f][0] : FEATURE_LABELS[f][1]) : f}
-                        </li>
-                      ))}
-                    </ul>
-                    <button type="button" onClick={onRequestDemo} className={`mt-6 w-full py-2.5 rounded-xl font-bold ${featured ? 'bg-gold-500 text-charcoal-950' : 'bg-charcoal-900 dark:bg-gold-500 text-white dark:text-charcoal-950'}`}>
-                      {ar ? 'ابدأ التجربة' : 'Start a trial'}
-                    </button>
-                  </div>
-                );
-              })}
+            <p className="mt-2 text-center text-sm text-silver-500">{ar ? 'كل الباقات فيها كل المميزات — الفرق في عدد الموظفين والفروع.' : 'Every plan has every feature — they differ by staff and branches.'}</p>
+            <div className="mt-8">
+              <PlanCards
+                plans={plans}
+                annual={annual}
+                ar={ar}
+                actionLabel={(p) => (p.is_custom_price ? (ar ? 'تواصل معانا' : 'Contact us') : ar ? 'احجز الباقة دي' : 'Book this plan')}
+                onAction={(p) => window.open(whatsappLink(bookingMessage(ar, ar ? p.name_ar : p.name_en, p.is_custom_price ? undefined : annual ? 'annual' : 'monthly')), '_blank', 'noopener,noreferrer')}
+              />
+            </div>
+            <div className="mt-6">
+              <PlanTerms ar={ar} />
             </div>
           </div>
         </section>
@@ -232,9 +203,15 @@ export function LandingPage({ onLogin, onRequestDemo }: { onLogin: () => void; o
             <h2 className="text-2xl font-bold">{ar ? 'جاهز تنظّم شغل فريقك؟' : 'Ready to organise your team?'}</h2>
             <p className="text-silver-300 mt-1">{ar ? 'سجّل طلب شركتك، وهنفعّلك ونساعدك تضيف موظفينك.' : 'Register your company and we will activate it and help you add your staff.'}</p>
           </div>
-          <button type="button" onClick={onRequestDemo} className="relative px-6 py-3 rounded-2xl bg-gold-500 text-charcoal-950 font-bold whitespace-nowrap">
-            {ar ? 'اطلب تجربة' : 'Request a trial'}
-          </button>
+          <div className="relative flex flex-col sm:flex-row gap-2">
+            <a href={whatsappLink(bookingMessage(ar))} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-emerald-500 text-white font-bold whitespace-nowrap">
+              <WhatsAppIcon className="w-5 h-5" />
+              {ar ? 'تواصل لحجز شركتك' : 'Book your company'}
+            </a>
+            <button type="button" onClick={onRequestDemo} className="px-6 py-3 rounded-2xl bg-gold-500 text-charcoal-950 font-bold whitespace-nowrap">
+              {ar ? 'اطلب تجربة' : 'Request a trial'}
+            </button>
+          </div>
         </div>
       </section>
 

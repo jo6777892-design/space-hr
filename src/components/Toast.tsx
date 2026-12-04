@@ -13,7 +13,19 @@ let seq = 0;
 
 /** Show a small message at the top that disappears on its own. Callable from anywhere. */
 export function toast(text: string, kind: ToastKind = 'success') {
-  window.dispatchEvent(new CustomEvent<ToastItem>(EVENT, { detail: { id: ++seq, kind, text } }));
+  const shown = localizeServerError(text);
+  const k = shown !== text ? 'error' : kind;
+  window.dispatchEvent(new CustomEvent<ToastItem>(EVENT, { detail: { id: ++seq, kind: k, text: shown } }));
+}
+
+/** Plan-limit errors come from the database in English; show them in Arabic when the app is in Arabic. */
+function localizeServerError(text: string): string {
+  if (typeof document === 'undefined' || document.documentElement.lang !== 'ar') return text;
+  const emp = text.match(/Employee limit \((\d+)\) reached/);
+  if (emp) return `وصلت للحد الأقصى للموظفين في باقتك (${emp[1]} موظف). رقّي الباقة من صفحة "الاشتراك" عشان تضيف أكتر.`;
+  const br = text.match(/Branch limit \((\d+)\) reached/);
+  if (br) return `وصلت للحد الأقصى للفروع في باقتك (${br[1]}). رقّي الباقة من صفحة "الاشتراك" عشان تضيف فرع جديد.`;
+  return text;
 }
 
 type MessageLike = string | { kind?: string; type?: string; text: string } | null | undefined;
