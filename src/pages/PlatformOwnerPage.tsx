@@ -1,10 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Building2, Check, CreditCard, FileText, MapPin, Plus, ShieldAlert, X } from 'lucide-react';
+import { Building2, Check, CreditCard, FileText, KeyRound, MapPin, Plus, ShieldAlert, X } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../AuthContext';
 import { AuditLog, BranchLocationChange, Company, CompanyRegistrationRequest, SubscriptionPlan } from '../../database';
 
-type OwnerTab = 'companies' | 'requests' | 'locations' | 'plans' | 'audit';
+type OwnerTab = 'companies' | 'requests' | 'locations' | 'plans' | 'permissions' | 'audit';
+type PlatformUser = { id: string; company_id: string | null; full_name: string; email: string; role: string };
+const ROLE_OPTIONS: { value: string; ar: string; en: string }[] = [
+  { value: 'employee', ar: 'موظف', en: 'Employee' },
+  { value: 'cashier', ar: 'كاشير', en: 'Cashier' },
+  { value: 'manager', ar: 'مدير فرع', en: 'Branch manager' },
+  { value: 'accountant', ar: 'محاسب', en: 'Accountant' },
+  { value: 'hr', ar: 'مالك الشركة / HR', en: 'Company owner / HR' },
+];
 
 export function PlatformOwnerPage() {
   const { locale } = useAuth();
@@ -29,7 +37,51 @@ export function PlatformOwnerPage() {
   const [maxEmployees, setMaxEmployees] = useState('50');
   const [maxBranches, setMaxBranches] = useState('3');
 
+  const [users, setUsers] = useState<PlatformUser[]>([]);
+  const [userSearch, setUserSearch] = useState('');
+  const [userCompany, setUserCompany] = useState('');
+  const [roleDraft, setRoleDraft] = useState<Record<string, string>>({});
+  const [roleBusy, setRoleBusy] = useState<string | null>(null);
+
+  const loadUsers = async () => {
+    const { data } = await supabase.from('profiles').select('id, company_id, full_name, email, role').order('full_name');
+    setUsers((data as PlatformUser[]) || []);
+  };
+
+  const changeRole = async (user: PlatformUser) => {
+    const next = roleDraft[user.id];
+    if (!next || next === user.role) return;
+    const label = ROLE_OPTIONS.find((r) => r.value === next);
+    const ok = window.confirm(
+      locale === 'ar'
+        ? `تغيير صلاحية "${user.full_name}" إلى: ${label?.ar}؟`
+        : `Change the role of "${user.full_name}" to ${label?.en}?`
+    );
+    if (!ok) return;
+    setRoleBusy(user.id);
+    setError(null);
+    setMessage(null);
+    const { error: rpcError } = await supabase.rpc('admin_set_user_role', { p_profile: user.id, p_role: next });
+    setRoleBusy(null);
+    if (rpcError) {
+      setError((locale === 'ar' ? 'تعذر تغيير الصلاحية: ' : 'Could not change the role: ') + rpcError.message);
+      return;
+    }
+    setMessage(
+      locale === 'ar'
+        ? `تم تغيير صلاحية ${user.full_name} إلى ${label?.ar}. يسجّل خروج ودخول لتظهر له الصفحات الجديدة.`
+        : `${user.full_name} is now ${label?.en}. They need to sign out and in again to see the new pages.`
+    );
+    setRoleDraft((d) => {
+      const copy = { ...d };
+      delete copy[user.id];
+      return copy;
+    });
+    await Promise.all([loadUsers(), loadAll()]);
+  };
+
   const loadAll = async () => {
+    loadUsers();
     const { data: owners } = await supabase.from('profiles').select('id, company_id, full_name, email').eq('role', 'hr').order('full_name');
     setCompanyOwners((owners as { id: string; company_id: string; full_name: string; email: string }[]) || []);
     const [compRes, reqRes, planRes, auditRes, locRes, brRes] = await Promise.all([
@@ -185,6 +237,7 @@ export function PlatformOwnerPage() {
           { key: 'requests' as OwnerTab, label: locale === 'ar' ? 'طلبات التسجيل' : 'Registration Requests', icon: <FileText className="w-4 h-4" /> },
           { key: 'locations' as OwnerTab, label: (locale === 'ar' ? 'طلبات موقع البصمة' : 'Location Requests') + (pendingLocations ? ` (${pendingLocations})` : ''), icon: <MapPin className="w-4 h-4" /> },
           { key: 'plans' as OwnerTab, label: locale === 'ar' ? 'الباقات والخطط' : 'Subscription Plans', icon: <CreditCard className="w-4 h-4" /> },
+          { key: 'permissions' as OwnerTab, label: locale === 'ar' ? 'الصلاحيات' : 'Permissions', icon: <KeyRound className="w-4 h-4" /> },
           { key: 'audit' as OwnerTab, label: locale === 'ar' ? 'سجل العمليات (Audit)' : 'Audit Logs', icon: <ShieldAlert className="w-4 h-4" /> },
         ].map((item) => (
           <button
@@ -422,6 +475,98 @@ export function PlatformOwnerPage() {
           </table>
         </div>
       )}
+
+      {tab === 'permissions' && (() => {
+        const companyName = (id: string | null) => companies.find((c) => c.id === id)?.name || '—';
+        const q = userSearch.trim().toLowerCase();
+        const visible = users.filter(
+          (u) =>
+            u.role !== 'owner' &&
+            (!userCompany || u.company_id === userCompany) &&
+            (!q || u.full_name?.toLowerCase().includes(q) || u.email?.toLowerCase().includes(q))
+        );
+        return (
+          <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 overflow-hidden">
+            <div className="p-4 border-b border-silver-200 dark:border-charcoal-700 space-y-3">
+              <div>
+                <h3 className="font-bold text-sm">{locale === 'ar' ? 'صلاحيات المستخدمين' : 'User permissions'}</h3>
+                <p className="text-xs text-silver-500 mt-1">
+                  {locale === 'ar'
+                    ? 'اختر الصلاحية الجديدة لأي شخص (موظف، كاشير، مدير، محاسب، مالك شركة) واضغط حفظ. التغيير يُسجَّل في سجل العمليات ويصل للمستخدم إشعار.'
+                    : 'Pick a new role for anyone and press Save. The change is written to the audit log and the user is notified.'}
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder={locale === 'ar' ? 'بحث بالاسم أو البريد' : 'Search by name or email'}
+                  className="flex-1 px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 bg-white dark:bg-charcoal-800 text-sm"
+                />
+                <select
+                  value={userCompany}
+                  onChange={(e) => setUserCompany(e.target.value)}
+                  className="px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 bg-white dark:bg-charcoal-800 text-sm"
+                >
+                  <option value="">{locale === 'ar' ? 'كل الشركات' : 'All companies'}</option>
+                  {companies.filter((c) => !c.is_platform_owner_company).map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-start">
+                <thead className="bg-silver-50 dark:bg-charcoal-800 text-silver-500">
+                  <tr>
+                    <th className="p-3 text-start">{locale === 'ar' ? 'الاسم' : 'Name'}</th>
+                    <th className="p-3 text-start">{locale === 'ar' ? 'البريد' : 'Email'}</th>
+                    <th className="p-3 text-start">{locale === 'ar' ? 'الشركة' : 'Company'}</th>
+                    <th className="p-3 text-start">{locale === 'ar' ? 'الصلاحية' : 'Role'}</th>
+                    <th className="p-3 text-start" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-silver-200 dark:divide-charcoal-700">
+                  {visible.length === 0 ? (
+                    <tr><td colSpan={5} className="p-6 text-center text-silver-400">{locale === 'ar' ? 'لا يوجد مستخدمون' : 'No users'}</td></tr>
+                  ) : visible.map((u) => {
+                    const draft = roleDraft[u.id] ?? u.role;
+                    const changed = draft !== u.role;
+                    return (
+                      <tr key={u.id}>
+                        <td className="p-3 font-semibold">{u.full_name}</td>
+                        <td className="p-3" dir="ltr">{u.email}</td>
+                        <td className="p-3">{companyName(u.company_id)}</td>
+                        <td className="p-3">
+                          <select
+                            value={draft}
+                            onChange={(e) => setRoleDraft((d) => ({ ...d, [u.id]: e.target.value }))}
+                            className="px-2 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 bg-white dark:bg-charcoal-800 text-xs"
+                          >
+                            {ROLE_OPTIONS.map((r) => (
+                              <option key={r.value} value={r.value}>{locale === 'ar' ? r.ar : r.en}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="p-3">
+                          <button
+                            type="button"
+                            disabled={!changed || roleBusy === u.id}
+                            onClick={() => changeRole(u)}
+                            className="px-3 py-1.5 rounded-lg bg-charcoal-900 dark:bg-gold-500 text-white dark:text-charcoal-950 font-bold disabled:opacity-40"
+                          >
+                            {roleBusy === u.id ? '...' : locale === 'ar' ? 'حفظ' : 'Save'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
 
       {tab === 'audit' && (
         <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 overflow-x-auto">

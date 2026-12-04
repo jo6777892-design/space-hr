@@ -1,17 +1,42 @@
 import React, { useEffect, useState } from 'react';
-import { Check, FileText, Upload, X } from 'lucide-react';
+import { CalendarPlus, Camera, Check, FileText, Upload, X } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { AdvancesPanel } from './AdvancesPanel';
 import { Company, Employee, LeaveRequest, RequestStatus } from './database';
 
 const MAX_CERTIFICATE_SIZE = 5 * 1024 * 1024;
-const ALLOWED_CERTIFICATE_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
+const ALLOWED_CERTIFICATE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
+
+export const LEAVE_TYPES: { code: string; ar: string; en: string }[] = [
+  { code: 'annual', ar: 'إجازة سنوية (اعتيادية)', en: 'Annual leave' },
+  { code: 'casual', ar: 'إجازة عارضة', en: 'Casual leave' },
+  { code: 'sick', ar: 'إجازة مرضية', en: 'Sick leave' },
+  { code: 'unpaid', ar: 'إجازة بدون أجر', en: 'Unpaid leave' },
+  { code: 'maternity', ar: 'إجازة وضع', en: 'Maternity leave' },
+  { code: 'marriage', ar: 'إجازة زواج', en: 'Marriage leave' },
+  { code: 'bereavement', ar: 'إجازة وفاة', en: 'Bereavement leave' },
+  { code: 'hajj', ar: 'إجازة حج', en: 'Hajj leave' },
+  { code: 'exam', ar: 'إجازة امتحانات', en: 'Exam leave' },
+];
+
+const leaveLabel = (code: string, ar: boolean) => {
+  const found = LEAVE_TYPES.find((type) => type.code === code);
+  return found ? (ar ? found.ar : found.en) : code;
+};
+
+const daysBetween = (start: string, end: string) => {
+  if (!start || !end) return 1;
+  const diff = Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
+  return diff > 0 ? diff : 1;
+};
 
 export function LeavesPage() {
   const { profile, company, employee, t, locale } = useAuth();
   const canReview = (profile?.role === 'owner' || profile?.role === 'hr') || profile?.role === 'manager';
   const isHr = profile?.role === 'owner' || profile?.role === 'hr';
+  const canViewCertificates = isHr || profile?.role === 'manager' || profile?.role === 'accountant';
+  const ar = locale === 'ar';
 
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -23,11 +48,21 @@ export function LeavesPage() {
     reason: '',
   });
   const [certificate, setCertificate] = useState<File | null>(null);
+  const [certificatePreview, setCertificatePreview] = useState<string | null>(null);
+  useEffect(() => {
+    if (!certificate || !certificate.type.startsWith('image/')) {
+      setCertificatePreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(certificate);
+    setCertificatePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [certificate]);
   const [hrEmail, setHrEmail] = useState((company as Company | null)?.hr_notification_email || '');
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const isSickLeave = /مرض|sick/i.test(form.leave_type);
+  const isSickLeave = form.leave_type === 'sick';
 
   const loadData = async () => {
     const [{ data: reqs }, { data: emps }] = await Promise.all([
@@ -67,13 +102,23 @@ export function LeavesPage() {
     setSaving(true);
     setMessage(null);
 
+    if (!form.leave_type) {
+      setMessage(ar ? 'اختر نوع الإجازة.' : 'Choose the leave type.');
+      setSaving(false);
+      return;
+    }
+    if (form.end_date < form.start_date) {
+      setMessage(ar ? 'تاريخ النهاية لازم يكون بعد تاريخ البداية.' : 'The end date must be on or after the start date.');
+      setSaving(false);
+      return;
+    }
     if (isSickLeave && !certificate) {
-      setMessage(locale === 'ar' ? 'ارفق الشهادة الطبية لطلب الإجازة المرضية.' : 'Attach a medical certificate for sick leave.');
+      setMessage(ar ? 'الإجازة المرضية لازم يترفع معاها صورة الشهادة الطبية.' : 'Upload a photo of the medical certificate for sick leave.');
       setSaving(false);
       return;
     }
     if (certificate && (!ALLOWED_CERTIFICATE_TYPES.includes(certificate.type) || certificate.size > MAX_CERTIFICATE_SIZE)) {
-      setMessage(locale === 'ar' ? 'الملف يجب أن يكون PDF أو JPG أو PNG وبحد أقصى 5 ميجابايت.' : 'File must be PDF, JPG or PNG and no larger than 5 MB.');
+      setMessage(ar ? 'الشهادة لازم تكون صورة (JPG / PNG / HEIC) أو PDF وبحد أقصى 5 ميجابايت.' : 'The certificate must be an image (JPG / PNG / HEIC) or PDF, up to 5 MB.');
       setSaving(false);
       return;
     }
@@ -95,10 +140,10 @@ export function LeavesPage() {
     const { data: created, error } = await supabase.from('leave_requests').insert({
       company_id: company.id,
       employee_id: employee.id,
-      leave_type: form.leave_type.trim(),
+      leave_type: form.leave_type,
       start_date: form.start_date,
       end_date: form.end_date,
-      days_count: Number(form.days_count),
+      days_count: daysBetween(form.start_date, form.end_date),
       reason: form.reason.trim() || null,
       medical_certificate_path: certificatePath,
     }).select('id').single();
@@ -110,19 +155,18 @@ export function LeavesPage() {
       return;
     }
 
-    const { data: notifyData, error: notifyError } = await supabase.functions.invoke('send-leave-email', {
+    // The in-app notifications to the manager, accountant and company owner are created by the
+    // database when the request is saved; this call only sends the optional e-mail.
+    await supabase.functions.invoke('send-leave-email', {
       body: { request_id: created.id, event: 'submitted' },
     });
     setForm({ leave_type: '', start_date: '', end_date: '', days_count: 1, reason: '' });
     setCertificate(null);
     const fileInput = document.getElementById('medical-certificate') as HTMLInputElement | null;
     if (fileInput) fileInput.value = '';
-    const notificationFailed = Boolean(notifyError) || notifyData?.email_sent === false;
-    setMessage(!notificationFailed
-      ? (locale === 'ar' ? 'تم تقديم طلب الإجازة وإرسال الإشعار بنجاح.' : 'Leave request submitted and notification sent.')
-      : notifyData?.notification_saved
-        ? (locale === 'ar' ? 'تم تقديم الطلب وحفظ الشهادة، ووصل الإشعار داخل النظام. تعذر إرسال البريد الإلكتروني.' : 'Request and certificate saved. In-app notification was delivered, but email could not be sent.')
-        : (locale === 'ar' ? 'تم تقديم الطلب وحفظ الشهادة، لكن تعذر إرسال إشعار الموارد البشرية. الطلب ظاهر الآن في قائمة الإجازات.' : 'Request and certificate saved, but the HR notification could not be sent. The request is visible in the leave list.'));
+    setMessage(ar
+      ? 'تم إرسال طلب الإجازة للمدير والمحاسب وصاحب الشركة ✔ هيوصلك إشعار لما يتم الرد عليه.'
+      : 'Leave request sent to your manager, the accountant and the company owner ✔ You will be notified of the decision.');
     setSaving(false);
     await loadData();
   };
@@ -191,60 +235,90 @@ export function LeavesPage() {
       {employee && (
         <form
           onSubmit={submitRequest}
-          className="bg-white p-4 rounded-2xl border border-silver-200 dark:border-charcoal-700 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
+          className="bg-white dark:bg-charcoal-900 p-4 rounded-2xl border border-silver-200 dark:border-charcoal-700 space-y-4"
         >
-          <div>
-            <label className="block text-xs text-silver-500 dark:text-silver-300 mb-1">{locale === 'ar' ? 'نوع الإجازة' : 'Leave Type'}</label>
-            <input
-              type="text"
-              required
-              placeholder={locale === 'ar' ? 'سنوية / مرضية' : 'Annual / Sick'}
-              value={form.leave_type}
-              onChange={(e) => {
-                const nextType = e.target.value;
-                setForm((prev) => ({ ...prev, leave_type: nextType }));
-                if (!/مرض|sick/i.test(nextType)) {
-                  setCertificate(null);
-                  const fileInput = document.getElementById('medical-certificate') as HTMLInputElement | null;
-                  if (fileInput) fileInput.value = '';
-                }
-              }}
-              className="w-full px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm"
-            />
+          <div className="flex items-center gap-2">
+            <CalendarPlus className="w-5 h-5 text-gold-500" />
+            <h3 className="font-bold text-charcoal-800 dark:text-silver-100">{ar ? 'طلب إجازة' : 'Request leave'}</h3>
           </div>
+
           <div>
-            <label className="block text-xs text-silver-500 dark:text-silver-300 mb-1">{locale === 'ar' ? 'من تاريخ' : 'Start Date'}</label>
-            <input type="date" required value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} className="w-full px-2 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm" />
+            <label className="block text-xs text-silver-500 dark:text-silver-300 mb-2">{ar ? 'نوع الإجازة *' : 'Leave type *'}</label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+              {LEAVE_TYPES.map((type) => {
+                const selected = form.leave_type === type.code;
+                return (
+                  <button
+                    key={type.code}
+                    type="button"
+                    onClick={() => {
+                      setForm((prev) => ({ ...prev, leave_type: type.code }));
+                      if (type.code !== 'sick') {
+                        setCertificate(null);
+                        const fileInput = document.getElementById('medical-certificate') as HTMLInputElement | null;
+                        if (fileInput) fileInput.value = '';
+                      }
+                    }}
+                    className={`px-3 py-2.5 rounded-xl border text-sm font-semibold transition ${
+                      selected
+                        ? 'bg-charcoal-900 text-white border-charcoal-900 dark:bg-gold-500 dark:text-charcoal-950 dark:border-gold-500'
+                        : 'border-silver-300 dark:border-charcoal-700 text-charcoal-800 dark:text-silver-100 hover:border-gold-500'
+                    }`}
+                  >
+                    {ar ? type.ar : type.en}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <div>
-            <label className="block text-xs text-silver-500 dark:text-silver-300 mb-1">{locale === 'ar' ? 'إلى تاريخ' : 'End Date'}</label>
-            <input type="date" required value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} className="w-full px-2 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm" />
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs text-silver-500 dark:text-silver-300 mb-1">{ar ? 'من تاريخ' : 'Start date'}</label>
+              <input type="date" required value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} className="w-full px-2 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs text-silver-500 dark:text-silver-300 mb-1">{ar ? 'إلى تاريخ' : 'End date'}</label>
+              <input type="date" required min={form.start_date || undefined} value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} className="w-full px-2 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs text-silver-500 dark:text-silver-300 mb-1">{ar ? 'عدد الأيام' : 'Days'}</label>
+              <div className="px-3 py-2 rounded-lg border border-silver-200 dark:border-charcoal-700 bg-silver-50 dark:bg-charcoal-800 text-sm font-bold">
+                {form.start_date && form.end_date ? daysBetween(form.start_date, form.end_date) : '—'}
+              </div>
+            </div>
           </div>
+
           <div>
-            <label className="block text-xs text-silver-500 dark:text-silver-300 mb-1">{locale === 'ar' ? 'عدد الأيام' : 'Days'}</label>
-            <input type="number" min={1} required value={form.days_count} onChange={(e) => setForm({ ...form, days_count: Number(e.target.value) })} className="w-full px-2 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm" />
-          </div>
-          <div>
-            <label className="block text-xs text-silver-500 dark:text-silver-300 mb-1">{locale === 'ar' ? 'السبب' : 'Reason'}</label>
+            <label className="block text-xs text-silver-500 dark:text-silver-300 mb-1">{ar ? 'السبب (اختياري)' : 'Reason (optional)'}</label>
             <input type="text" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm" />
           </div>
-          <div className="lg:col-span-1">
-            <label className="block text-xs text-silver-500 dark:text-silver-300 mb-1">
-              {locale === 'ar' ? 'الشهادة الطبية' : 'Medical Certificate'}{isSickLeave ? ' *' : ''}
-            </label>
-            <label htmlFor="medical-certificate" className="flex items-center gap-2 px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 text-xs cursor-pointer hover:bg-silver-50 dark:bg-charcoal-800">
-              <Upload className="w-4 h-4 shrink-0" />
-              <span className="truncate">{certificate?.name || (locale === 'ar' ? 'إرفاق PDF أو صورة' : 'Attach PDF or image')}</span>
-            </label>
-            <input id="medical-certificate" type="file" required={isSickLeave} accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(e) => setCertificate(e.target.files?.[0] || null)} className="sr-only" />
-            {isSickLeave && (
-              <p className="mt-1 text-[11px] text-rose-600">
-                {locale === 'ar' ? 'إرفاق الشهادة إلزامي للإجازة المرضية' : 'A medical certificate is required for sick leave.'}
+
+          {isSickLeave && (
+            <div className="rounded-xl border-2 border-dashed border-rose-300 dark:border-rose-800 bg-rose-50/50 dark:bg-rose-950/20 p-4 space-y-2">
+              <p className="text-sm font-bold text-rose-700 dark:text-rose-300">
+                {ar ? 'صورة الشهادة الطبية (إلزامي للإجازة المرضية) *' : 'Photo of the medical certificate (required for sick leave) *'}
               </p>
-            )}
-          </div>
-          <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-charcoal-900 dark:bg-gold-500 text-white text-sm font-medium disabled:opacity-50">
-            {saving ? t.common.loading : t.common.add}
+              <label htmlFor="medical-certificate" className="flex items-center justify-center gap-2 px-3 py-3 rounded-lg bg-white dark:bg-charcoal-900 border border-rose-300 dark:border-rose-800 text-sm font-semibold cursor-pointer hover:bg-rose-50 dark:hover:bg-charcoal-800">
+                {certificate ? <Check className="w-4 h-4 text-emerald-600" /> : <Camera className="w-4 h-4" />}
+                <span className="truncate">{certificate?.name || (ar ? 'صوّر الشهادة أو اختر صورة / PDF' : 'Take a photo or choose an image / PDF')}</span>
+              </label>
+              <input
+                id="medical-certificate"
+                type="file"
+                required
+                accept="image/*,application/pdf"
+                onChange={(e) => setCertificate(e.target.files?.[0] || null)}
+                className="sr-only"
+              />
+              {certificatePreview && <img src={certificatePreview} alt="" className="max-h-40 rounded-lg border border-silver-200 dark:border-charcoal-700" />}
+              <p className="text-[11px] text-silver-500">{ar ? 'صورة أو PDF، بحد أقصى 5 ميجابايت.' : 'Image or PDF, up to 5 MB.'}</p>
+            </div>
+          )}
+
+          <button type="submit" disabled={saving} className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-charcoal-900 dark:bg-gold-500 text-white dark:text-charcoal-950 text-sm font-bold disabled:opacity-50 inline-flex items-center justify-center gap-2">
+            <Upload className="w-4 h-4" />
+            {saving ? t.common.loading : (ar ? 'إرسال الطلب للمدير والمحاسب' : 'Send to manager & accountant')}
           </button>
         </form>
       )}
@@ -274,11 +348,11 @@ export function LeavesPage() {
               ) : requests.map((req) => (
                 <tr key={req.id} className="hover:bg-silver-50 dark:bg-charcoal-800">
                   <td className="p-3 font-medium">{employees.find((e) => e.id === req.employee_id)?.full_name || '—'}</td>
-                  <td className="p-3">{req.leave_type}</td>
+                  <td className="p-3">{leaveLabel(req.leave_type, ar)}</td>
                   <td className="p-3 text-xs">{req.start_date} → {req.end_date}</td>
                   <td className="p-3">{req.days_count}</td>
                   <td className="p-3">
-                    {req.medical_certificate_path && (isHr || req.employee_id === employee?.id) ? (
+                    {req.medical_certificate_path && (canViewCertificates || req.employee_id === employee?.id) ? (
                       <button type="button" onClick={() => openCertificate(req.medical_certificate_path!)} className="inline-flex items-center gap-1 text-gold-600 dark:text-gold-400 hover:underline">
                         <FileText className="w-4 h-4" />{locale === 'ar' ? 'عرض' : 'View'}
                       </button>

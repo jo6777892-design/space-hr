@@ -12,6 +12,11 @@ const json = (body: unknown, status = 200) =>
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 
+const LEAVE_LABELS: Record<string, string> = {
+  annual: "إجازة سنوية (اعتيادية)", casual: "إجازة عارضة", sick: "إجازة مرضية", unpaid: "إجازة بدون أجر",
+  maternity: "إجازة وضع", marriage: "إجازة زواج", bereavement: "إجازة وفاة", hajj: "إجازة حج", exam: "إجازة امتحانات",
+};
+
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -80,12 +85,12 @@ Deno.serve(async (req: Request) => {
     let body = "";
 
     if (event === "submitted") {
-      if (actor.role !== "employee" || employee.profile_id !== actor.id || leave.status !== "pending") {
+      if (employee.profile_id !== actor.id || leave.status !== "pending") {
         return json({ error: "Not allowed to notify this request" }, 403);
       }
       recipient = company?.hr_notification_email || "";
       title = "طلب إجازة جديد";
-      body = `قام ${employee.full_name} بتقديم طلب ${leave.leave_type} من ${leave.start_date} إلى ${leave.end_date}.`;
+      body = `قام ${employee.full_name} بتقديم طلب ${LEAVE_LABELS[leave.leave_type] || leave.leave_type} من ${leave.start_date} إلى ${leave.end_date}.`;
     } else {
       if (!["hr", "manager"].includes(actor.role) || leave.reviewed_by !== actor.id || !employee.profile_id) {
         return json({ error: "Not allowed to notify this review" }, 403);
@@ -105,18 +110,8 @@ Deno.serve(async (req: Request) => {
           auth: { persistSession: false, autoRefreshToken: false },
         });
         if (event === "submitted") {
-          const { data: hrProfiles, error: hrError } = await admin.from("profiles")
-            .select("id").eq("company_id", leave.company_id).eq("role", "hr");
-          if (!hrError && hrProfiles?.length) {
-            const { error } = await admin.from("notifications").insert(hrProfiles.map((p: { id: string }) => ({
-              company_id: leave.company_id,
-              recipient_profile_id: p.id,
-              title,
-              body,
-            })));
-            notificationSaved = !error;
-            if (error) console.error("HR notification insert failed:", error.message);
-          }
+          // A database trigger already notified the company owner, the branch manager and the accountants.
+          notificationSaved = true;
         } else if (employee.profile_id) {
           const { error } = await admin.from("notifications").insert({
             company_id: leave.company_id,

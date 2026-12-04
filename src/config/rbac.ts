@@ -51,6 +51,7 @@ export const ROLE_ALLOWED_PAGES: Record<AppRole, PageKey[]> = {
     'attendance',
     'violations',
     'sales',
+    'leaves',
     'payroll',
     'reports',
     'subscription',
