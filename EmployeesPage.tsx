@@ -248,6 +248,84 @@ export function EmployeesPage() {
 
   return (
     <div className="space-y-6">
+      {/* Employee Directory */}
+      <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 overflow-hidden">
+        <div className="p-4 border-b border-silver-200 dark:border-charcoal-700 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="font-bold text-charcoal-800 dark:text-silver-100">
+            {locale === 'ar' ? 'دليل الموظفين' : 'Employee Directory'}
+          </h3>
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t.common.search}
+            className="px-3 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm w-full sm:w-64"
+          />
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm text-start">
+            <thead className="bg-silver-50 dark:bg-charcoal-800 text-silver-500 dark:text-silver-300">
+              <tr>
+                <th className="p-3 text-start">{locale === 'ar' ? 'الكود' : 'Code'}</th>
+                <th className="p-3 text-start">{locale === 'ar' ? 'الاسم' : 'Name'}</th>
+                <th className="p-3 text-start">{locale === 'ar' ? 'الوظيفة' : 'Job Title'}</th>
+                <th className="p-3 text-start">{locale === 'ar' ? 'القسم' : 'Department'}</th>
+                <th className="p-3 text-start">{locale === 'ar' ? 'الوردية' : 'Shift'}</th>
+                {profile?.role === 'hr' && <th className="p-3 text-start">{locale === 'ar' ? 'الحساب' : 'Account'}</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="p-6 text-center text-slate-400">
+                    {t.common.noData}
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((emp) => (
+                  <tr key={emp.id} className="hover:bg-silver-50 dark:bg-charcoal-800">
+                    <td className="p-3 font-mono text-xs">{emp.employee_code}</td>
+                    <td className="p-3 font-medium text-charcoal-900 dark:text-white">{emp.full_name}</td>
+                    <td className="p-3 text-silver-500 dark:text-silver-300">{emp.job_title}</td>
+                    <td className="p-3 text-silver-500 dark:text-silver-300">
+                      {departments.find((d) => d.id === emp.department_id)?.name || '—'}
+                    </td>
+                    <td className="p-3 text-silver-500 dark:text-silver-300">
+                      {shifts.find((s) => s.id === emp.shift_id)?.name || '—'}
+                    </td>
+                    {profile?.role === 'hr' && (
+                      <td className="p-3 text-xs">
+                        {emp.profile_id ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 font-semibold">
+                            {locale === 'ar' ? 'مفعّل' : 'Active'}
+                          </span>
+                        ) : invitations.some((i) => i.employee_id === emp.id) ? (
+                          <button
+                            type="button"
+                            disabled={sendingInviteFor === emp.id}
+                            onClick={() => sendInvite(emp.id, emp.full_name)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-amber-300 text-amber-700 dark:text-amber-300 font-semibold disabled:opacity-50"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            {sendingInviteFor === emp.id
+                              ? t.common.loading
+                              : locale === 'ar'
+                              ? 'رابط التفعيل'
+                              : 'Activation link'}
+                          </button>
+                        ) : (
+                          <span className="text-silver-400">{locale === 'ar' ? 'بدون حساب' : 'No account'}</span>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       {isHr && (
         <>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -517,84 +595,6 @@ export function EmployeesPage() {
           )}
         </>
       )}
-
-      {/* Employee Directory */}
-      <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 overflow-hidden">
-        <div className="p-4 border-b border-silver-200 dark:border-charcoal-700 flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-bold text-charcoal-800 dark:text-silver-100">
-            {locale === 'ar' ? 'دليل الموظفين' : 'Employee Directory'}
-          </h3>
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t.common.search}
-            className="px-3 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm w-full sm:w-64"
-          />
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm text-start">
-            <thead className="bg-silver-50 dark:bg-charcoal-800 text-silver-500 dark:text-silver-300">
-              <tr>
-                <th className="p-3 text-start">{locale === 'ar' ? 'الكود' : 'Code'}</th>
-                <th className="p-3 text-start">{locale === 'ar' ? 'الاسم' : 'Name'}</th>
-                <th className="p-3 text-start">{locale === 'ar' ? 'الوظيفة' : 'Job Title'}</th>
-                <th className="p-3 text-start">{locale === 'ar' ? 'القسم' : 'Department'}</th>
-                <th className="p-3 text-start">{locale === 'ar' ? 'الوردية' : 'Shift'}</th>
-                {profile?.role === 'hr' && <th className="p-3 text-start">{locale === 'ar' ? 'الحساب' : 'Account'}</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="p-6 text-center text-slate-400">
-                    {t.common.noData}
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((emp) => (
-                  <tr key={emp.id} className="hover:bg-silver-50 dark:bg-charcoal-800">
-                    <td className="p-3 font-mono text-xs">{emp.employee_code}</td>
-                    <td className="p-3 font-medium text-charcoal-900 dark:text-white">{emp.full_name}</td>
-                    <td className="p-3 text-silver-500 dark:text-silver-300">{emp.job_title}</td>
-                    <td className="p-3 text-silver-500 dark:text-silver-300">
-                      {departments.find((d) => d.id === emp.department_id)?.name || '—'}
-                    </td>
-                    <td className="p-3 text-silver-500 dark:text-silver-300">
-                      {shifts.find((s) => s.id === emp.shift_id)?.name || '—'}
-                    </td>
-                    {profile?.role === 'hr' && (
-                      <td className="p-3 text-xs">
-                        {emp.profile_id ? (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 font-semibold">
-                            {locale === 'ar' ? 'مفعّل' : 'Active'}
-                          </span>
-                        ) : invitations.some((i) => i.employee_id === emp.id) ? (
-                          <button
-                            type="button"
-                            disabled={sendingInviteFor === emp.id}
-                            onClick={() => sendInvite(emp.id, emp.full_name)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-amber-300 text-amber-700 dark:text-amber-300 font-semibold disabled:opacity-50"
-                          >
-                            <Send className="w-3.5 h-3.5" />
-                            {sendingInviteFor === emp.id
-                              ? t.common.loading
-                              : locale === 'ar'
-                              ? 'رابط التفعيل'
-                              : 'Activation link'}
-                          </button>
-                        ) : (
-                          <span className="text-silver-400">{locale === 'ar' ? 'بدون حساب' : 'No account'}</span>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
       {isHr && (
         <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 p-5 space-y-4">
           <h3 className="font-bold text-sm">{locale === 'ar' ? 'الفروع والنطاق الجغرافي' : 'Branches & Geofencing'}</h3>
