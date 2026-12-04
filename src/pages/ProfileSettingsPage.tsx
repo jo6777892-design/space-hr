@@ -10,7 +10,7 @@ import { PushToggle } from '../components/PushToggle';
 
 export function ProfileSettingsPage() {
   const { profile, employee, locale, setLocale, refreshProfile, t } = useAuth();
-  const { theme, toggleTheme } = useTheme();
+  const { preference, setPreference } = useTheme();
   const { canInstall, isInstalled, isIos, promptInstall } = usePwaInstall();
 
   const [fullName, setFullName] = useState(profile?.full_name || '');
@@ -110,14 +110,23 @@ export function ProfileSettingsPage() {
       <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 p-6 space-y-4">
         <h3 className="font-bold text-base">{locale === 'ar' ? 'المظهر واللغة' : 'Appearance & Language'}</h3>
         <div className="flex flex-wrap gap-3">
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-silver-300 dark:border-charcoal-700 text-sm font-semibold"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4 text-gold-400" /> : <Moon className="w-4 h-4" />}
-            {theme === 'dark' ? t.common.lightMode : t.common.darkMode}
-          </button>
+          <div className="inline-flex rounded-xl border border-silver-300 dark:border-charcoal-700 p-1 gap-1">
+            {([
+              { v: 'system', icon: <Smartphone className="w-4 h-4" />, ar: 'زي الموبايل', en: 'Auto' },
+              { v: 'light', icon: <Sun className="w-4 h-4" />, ar: 'فاتح', en: 'Light' },
+              { v: 'dark', icon: <Moon className="w-4 h-4" />, ar: 'داكن', en: 'Dark' },
+            ] as const).map((o) => (
+              <button
+                key={o.v}
+                type="button"
+                onClick={() => setPreference(o.v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold transition ${preference === o.v ? 'bg-charcoal-900 text-white dark:bg-gold-500 dark:text-charcoal-950' : 'text-silver-600 dark:text-silver-300 hover:bg-silver-100 dark:hover:bg-charcoal-800'}`}
+              >
+                {o.icon}
+                {locale === 'ar' ? o.ar : o.en}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             onClick={() => setLocale(locale === 'ar' ? 'en' : 'ar')}

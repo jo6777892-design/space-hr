@@ -2,7 +2,7 @@
 // Security Policy: Caches ONLY static shell & brand assets.
 // NEVER caches Supabase API, Auth tokens, Payroll, Employee records, or private storage.
 
-const CACHE_NAME = 'space-hr-shell-v3';
+const CACHE_NAME = 'space-hr-shell-v4';
 const STATIC_ASSETS = [
   './',
   './index.html',

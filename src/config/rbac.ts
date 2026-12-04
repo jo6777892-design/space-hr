@@ -1,4 +1,5 @@
 import { AppRole } from '../../database';
+import { advancesEnabledNow } from '../hooks/useAdvancesEnabled';
 
 export type PageKey =
   | 'dashboard'
@@ -10,6 +11,7 @@ export type PageKey =
   | 'sales'
   | 'inventory'
   | 'leaves'
+  | 'advances'
   | 'payroll'
   | 'reports'
   | 'subscription'
@@ -38,6 +40,7 @@ export const ROLE_ALLOWED_PAGES: Record<AppRole, PageKey[]> = {
     'violations',
     'sales',
     'leaves',
+    'advances',
     'payroll',
     'reports',
     'subscription',
@@ -52,6 +55,7 @@ export const ROLE_ALLOWED_PAGES: Record<AppRole, PageKey[]> = {
     'violations',
     'sales',
     'leaves',
+    'advances',
     'payroll',
     'reports',
     'subscription',
@@ -68,6 +72,7 @@ export const ROLE_ALLOWED_PAGES: Record<AppRole, PageKey[]> = {
     'violations',
     'sales',
     'leaves',
+    'advances',
     'reports',
     'inventory',
     'notifications',
@@ -80,6 +85,7 @@ export const ROLE_ALLOWED_PAGES: Record<AppRole, PageKey[]> = {
     'violations',
     'sales',
     'leaves',
+    'advances',
     'payroll',
     'notifications',
     'settings',
@@ -90,6 +96,7 @@ export const ROLE_ALLOWED_PAGES: Record<AppRole, PageKey[]> = {
     'schedules',
     'violations',
     'leaves',
+    'advances',
     'payroll',
     'inventory',
     'notifications',
@@ -99,6 +106,8 @@ export const ROLE_ALLOWED_PAGES: Record<AppRole, PageKey[]> = {
 
 export function canAccessPage(role: AppRole | undefined | null, page: PageKey): boolean {
   if (!role) return false;
+  // The accountant always sees the advances page (to open or close it); others only while it is open.
+  if (page === 'advances' && role !== 'accountant' && !advancesEnabledNow()) return false;
   return ROLE_ALLOWED_PAGES[role]?.includes(page) ?? false;
 }
 

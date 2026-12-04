@@ -24,12 +24,15 @@ import {
   Target,
   Plug,
   Fingerprint,
+  Banknote,
 } from 'lucide-react';
 import { InstallBanner } from './src/components/InstallBanner';
+import { PushPrompt } from './src/components/PushPrompt';
 import { useAuth } from './AuthContext';
 import { BrandLogo } from './src/components/BrandLogo';
 import { canAccessPage, PageKey } from './src/config/rbac';
 import { useTheme } from './src/hooks/useTheme';
+import { useAdvancesEnabled } from './src/hooks/useAdvancesEnabled';
 import { usePwaInstall } from './src/hooks/usePwaInstall';
 import { useCompanyBranding } from './src/branding/CompanyBrandingContext';
 
@@ -51,6 +54,8 @@ export function Layout({ activePage, onNavigate, unreadCount, children }: Layout
   const [logoFailed, setLogoFailed] = useState(false);
   useEffect(() => setLogoFailed(false), [companyLogoUrl]);
 
+  const ar0 = locale === 'ar';
+  useAdvancesEnabled(); // re-render when the accountant opens or closes advances
   const allNavItems: { key: PageKey; label: string; icon: React.ReactNode }[] = [
     { key: 'dashboard', label: t.nav.dashboard, icon: <LayoutDashboard className="w-5 h-5" /> },
     { key: 'platform', label: t.nav.platform, icon: <ShieldCheck className="w-5 h-5" /> },
@@ -60,6 +65,7 @@ export function Layout({ activePage, onNavigate, unreadCount, children }: Layout
     { key: 'violations', label: t.nav.violations, icon: <AlertTriangle className="w-5 h-5" /> },
     { key: 'sales', label: t.nav.sales, icon: <Target className="w-5 h-5" /> },
     { key: 'leaves', label: t.nav.leaves, icon: <CalendarCheck className="w-5 h-5" /> },
+    { key: 'advances', label: ar0 ? 'السُّلف' : 'Salary advances', icon: <Banknote className="w-5 h-5" /> },
     { key: 'payroll', label: t.nav.payroll, icon: <Wallet className="w-5 h-5" /> },
     { key: 'reports', label: t.nav.reports, icon: <FileSpreadsheet className="w-5 h-5" /> },
     { key: 'subscription', label: t.nav.subscription, icon: <CreditCard className="w-5 h-5" /> },
@@ -289,6 +295,7 @@ export function Layout({ activePage, onNavigate, unreadCount, children }: Layout
 
         <main key={activePage} className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto animate-page-in">
           <InstallBanner />
+          <PushPrompt />
           {children}
         </main>
       </div>

@@ -2,7 +2,7 @@ import { BRAND } from '../config/brand';
 
 interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg';
-  /** false = the symbol only (S + orbit + star). */
+  /** false = the symbol only (4-segment ring). */
   showText?: boolean;
   /** 'auto' follows light / dark mode; 'onDark' always uses the white version (dark sidebar). */
   tone?: 'auto' | 'onDark';

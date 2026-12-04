@@ -22,6 +22,8 @@ import { CompanySubscriptionPage } from './src/pages/CompanySubscriptionPage';
 import { ProfileSettingsPage } from './src/pages/ProfileSettingsPage';
 import { canAccessPage, getDefaultPageForRole, PageKey } from './src/config/rbac';
 import { supabase } from './supabase';
+import { refreshAdvancesEnabled, useAdvancesEnabled } from './src/hooks/useAdvancesEnabled';
+import { AdvancesPage } from './AdvancesPage';
 import { Toaster } from './src/components/Toast';
 import { BrandLogo } from './src/components/BrandLogo';
 import { CompanyBrandingProvider, useCompanyBranding } from './src/branding/CompanyBrandingContext';
@@ -64,11 +66,14 @@ function AppShell() {
   useEffect(() => {
     if (profile) {
       loadUnread();
+      refreshAdvancesEnabled();
       if (!canAccessPage(profile.role, activePage)) {
         setActivePage(getDefaultPageForRole(profile.role));
       }
     }
   }, [profile]);
+
+  useAdvancesEnabled();
 
   const handleNavigate = (page: PageKey) => {
     if (canAccessPage(profile?.role, page)) {
@@ -115,6 +120,7 @@ function AppShell() {
       {safePage === 'violations' && <ViolationsPage />}
       {safePage === 'sales' && <SalesPage />}
       {safePage === 'leaves' && <LeavesPage />}
+      {safePage === 'advances' && <AdvancesPage />}
       {safePage === 'payroll' && <PayrollPage />}
       {safePage === 'reports' && <ReportsPage />}
       {safePage === 'subscription' && <CompanySubscriptionPage />}

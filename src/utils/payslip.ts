@@ -31,7 +31,7 @@ export function payslipHtml(d: PayslipData) {
   @page { size: A4; margin: 14mm; }
   * { box-sizing: border-box; }
   body { font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif; color: #0F172A; margin: 0; font-variant-numeric: tabular-nums; }
-  .head { display: flex; align-items: center; justify-content: space-between; border-bottom: 3px solid #C5932A; padding-bottom: 14px; }
+  .head { display: flex; align-items: center; justify-content: space-between; border-bottom: 3px solid #C0912F; padding-bottom: 14px; }
   .head img { max-height: 56px; max-width: 180px; object-fit: contain; }
   .title { text-align: end; }
   .title h1 { margin: 0; font-size: 22px; }
@@ -46,7 +46,7 @@ export function payslipHtml(d: PayslipData) {
   table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   td { padding: 7px 10px; border-bottom: 1px solid #E2E8F0; }
   td.v { text-align: end; font-weight: 600; white-space: nowrap; }
-  .net { margin-top: 18px; display: flex; justify-content: space-between; align-items: center; background: #0F172A; color: #fff; border-radius: 12px; padding: 14px 18px; font-size: 18px; font-weight: 700; }
+  .net { margin-top: 18px; display: flex; justify-content: space-between; align-items: center; background: #0B2447; color: #fff; border-radius: 12px; padding: 14px 18px; font-size: 18px; font-weight: 700; }
   .net .amt { color: #E0B44C; font-size: 22px; }
   .foot { margin-top: 26px; display: flex; justify-content: space-between; align-items: flex-end; font-size: 11px; color: #64748B; }
   .sig { width: 200px; border-top: 1px solid #94A3B8; padding-top: 6px; text-align: center; }

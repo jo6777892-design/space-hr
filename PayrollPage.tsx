@@ -3,7 +3,6 @@ import { Calculator, CheckCircle2, Download, Save } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { exportToExcelCsv } from './exportCsv';
-import { AdvancesPanel } from './AdvancesPanel';
 import { BankAccountsPanel } from './BankAccountsPanel';
 import { useToastMessage } from './src/components/Toast';
 import {
@@ -645,7 +644,6 @@ export function PayrollPage() {
         </form>
       </div>
       <BankAccountsPanel year={period.year} month={period.month} />
-      {profile?.role === 'accountant' && <AdvancesPanel />}
     </div>
   );
 }

@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { CalendarPlus, Camera, Check, FileText, Upload, X } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
-import { AdvancesPanel } from './AdvancesPanel';
 import { Company, Employee, LeaveRequest, RequestStatus } from './database';
 import { useToastMessage } from './src/components/Toast';
 import { EmptyState } from './src/components/Feedback';
@@ -213,7 +212,6 @@ export function LeavesPage() {
 
   return (
     <div className="space-y-6">
-      <AdvancesPanel />
       {isHr && (
         <form onSubmit={saveHrEmail} className="bg-white p-4 rounded-2xl border border-silver-200 dark:border-charcoal-700 space-y-3">
           <div>

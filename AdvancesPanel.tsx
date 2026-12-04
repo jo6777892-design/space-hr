@@ -16,18 +16,20 @@ const ERRORS_AR: [string, string][] = [
   ['review your own', 'لا يمكنك مراجعة طلبك.'],
   ['no longer pending', 'هذا الطلب لم يعد قيد الانتظار.'],
   ['not linked', 'حسابك غير مرتبط بملف موظف.'],
+  ['closed right now', 'طلب السلف مقفول حالياً من المحاسب.'],
+  ['only the accountant', 'المحاسب بس هو اللي يقدر يفتح أو يقفل السلف.'],
   ['valid amount', 'أدخل مبلغاً صحيحاً.'],
   ['Not allowed', 'ليس لديك صلاحية لهذا الإجراء.'],
 ];
 
 /** Salary advance requests: employees ask, the branch manager or company owner answers within 2 days. */
-export function AdvancesPanel() {
+export function AdvancesPanel({ requestsOpen = true }: { requestsOpen?: boolean }) {
   const { profile, employee, locale } = useAuth();
   const ar = locale === 'ar';
   const role = profile?.role;
   const canReview = role === 'hr' || role === 'manager';
   const isStaff = canReview || role === 'accountant';
-  const canRequest = !!employee;
+  const canRequest = !!employee && requestsOpen;
 
   const [rows, setRows] = useState<SalaryAdvance[]>([]);
   const [employees, setEmployees] = useState<Pick<Employee, 'id' | 'full_name'>[]>([]);
