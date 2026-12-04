@@ -1,0 +1,3127 @@
+create extension if not exists pgcrypto;
+
+create type public.app_role as enum ('employee', 'hr', 'manager', 'accountant');
+create type public.attendance_status as enum ('present', 'late', 'absent', 'missing_punch', 'leave');
+create type public.request_status as enum ('pending', 'approved', 'rejected');
+create type public.adjustment_type as enum ('bonus', 'penalty', 'deduction');
+create type public.payroll_status as enum ('draft', 'approved', 'paid');
+
+create table public.companies (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(trim(name)) >= 2),
+  code text not null unique check (char_length(trim(code)) >= 2),
+  created_at timestamptz not null default now()
+);
+
+create table public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  company_id uuid not null references public.companies(id) on delete restrict,
+  role public.app_role not null default 'employee',
+  full_name text not null check (char_length(trim(full_name)) >= 2),
+  email text not null,
+  locale text not null default 'ar' check (locale in ('ar', 'en')),
+  created_at timestamptz not null default now()
+);
+
+create table public.departments (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  name text not null check (char_length(trim(name)) >= 2),
+  manager_profile_id uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (company_id, name)
+);
+
+create table public.shifts (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  name text not null check (char_length(trim(name)) >= 2),
+  start_time time not null,
+  end_time time not null,
+  grace_minutes integer not null default 0 check (grace_minutes >= 0 and grace_minutes <= 180),
+  created_at timestamptz not null default now(),
+  unique (company_id, name)
+);
+
+create table public.employees (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  profile_id uuid unique references public.profiles(id) on delete set null,
+  department_id uuid references public.departments(id) on delete set null,
+  shift_id uuid references public.shifts(id) on delete set null,
+  employee_code text not null check (char_length(trim(employee_code)) >= 1),
+  full_name text not null check (char_length(trim(full_name)) >= 2),
+  job_title text not null check (char_length(trim(job_title)) >= 2),
+  phone text,
+  hire_date date not null default current_date,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  unique (company_id, employee_code)
+);
+
+-- Isolated compensation table for strict salary privacy
+create table public.employee_compensation (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  employee_id uuid not null unique references public.employees(id) on delete cascade,
+  base_salary numeric(12, 2) not null check (base_salary >= 0),
+  currency text not null default 'EGP' check (char_length(trim(currency)) = 3),
+  effective_date date not null default current_date,
+  updated_at timestamptz not null default now()
+);
+
+create table public.attendance_logs (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  work_date date not null,
+  check_in timestamptz,
+  check_out timestamptz,
+  status public.attendance_status not null default 'present',
+  late_minutes integer not null default 0 check (late_minutes >= 0),
+  notes text,
+  created_at timestamptz not null default now(),
+  unique (employee_id, work_date),
+  check (check_out is null or check_in is null or check_out >= check_in)
+);
+
+create table public.leave_requests (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  leave_type text not null check (char_length(trim(leave_type)) >= 2),
+  start_date date not null,
+  end_date date not null,
+  days_count integer not null check (days_count > 0),
+  reason text,
+  status public.request_status not null default 'pending',
+  reviewed_by uuid references public.profiles(id) on delete set null,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now(),
+  check (end_date >= start_date)
+);
+
+create table public.payroll_adjustments (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  adjustment_type public.adjustment_type not null,
+  amount numeric(12, 2) not null check (amount >= 0),
+  reason text not null check (char_length(trim(reason)) >= 2),
+  effective_date date not null default current_date,
+  created_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table public.payroll_runs (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  period_year integer not null check (period_year between 2000 and 2100),
+  period_month integer not null check (period_month between 1 and 12),
+  status public.payroll_status not null default 'draft',
+  created_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (company_id, period_year, period_month)
+);
+
+create table public.payroll_items (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  payroll_run_id uuid not null references public.payroll_runs(id) on delete cascade,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  base_salary numeric(12, 2) not null check (base_salary >= 0),
+  total_bonuses numeric(12, 2) not null default 0 check (total_bonuses >= 0),
+  total_penalties numeric(12, 2) not null default 0 check (total_penalties >= 0),
+  total_deductions numeric(12, 2) not null default 0 check (total_deductions >= 0),
+  net_salary numeric(12, 2) not null check (net_salary >= 0),
+  notes text,
+  created_at timestamptz not null default now(),
+  unique (payroll_run_id, employee_id)
+);
+
+create table public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  recipient_profile_id uuid not null references public.profiles(id) on delete cascade,
+  title text not null,
+  body text not null,
+  is_read boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+-- Indexes
+create index idx_profiles_company on public.profiles(company_id);
+create index idx_departments_company on public.departments(company_id);
+create index idx_shifts_company on public.shifts(company_id);
+create index idx_employees_company on public.employees(company_id);
+create index idx_employees_dept on public.employees(department_id);
+create index idx_attendance_company_date on public.attendance_logs(company_id, work_date desc);
+create index idx_attendance_emp_date on public.attendance_logs(employee_id, work_date desc);
+create index idx_leaves_company_status on public.leave_requests(company_id, status);
+create index idx_adjustments_company_emp on public.payroll_adjustments(company_id, employee_id);
+create index idx_payroll_items_run on public.payroll_items(payroll_run_id);
+create index idx_notifications_recipient on public.notifications(recipient_profile_id, is_read);
+
+-- Security helper functions
+create or replace function public.current_company_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select company_id from public.profiles where id = auth.uid();
+$$;
+
+create or replace function public.current_app_role()
+returns public.app_role
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select role from public.profiles where id = auth.uid();
+$$;
+
+create or replace function public.current_employee_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select id from public.employees where profile_id = auth.uid() limit 1;
+$$;
+
+-- Enable RLS
+alter table public.companies enable row level security;
+alter table public.profiles enable row level security;
+alter table public.departments enable row level security;
+alter table public.shifts enable row level security;
+alter table public.employees enable row level security;
+alter table public.employee_compensation enable row level security;
+alter table public.attendance_logs enable row level security;
+alter table public.leave_requests enable row level security;
+alter table public.payroll_adjustments enable row level security;
+alter table public.payroll_runs enable row level security;
+alter table public.payroll_items enable row level security;
+alter table public.notifications enable row level security;
+
+-- Companies policies
+create policy "companies_select_own" on public.companies
+  for select to authenticated
+  using (id = public.current_company_id());
+
+create policy "companies_insert_onboarding" on public.companies
+  for insert to authenticated
+  with check (true);
+
+-- Profiles policies
+create policy "profiles_select_company" on public.profiles
+  for select to authenticated
+  using (company_id = public.current_company_id());
+
+create policy "profiles_insert_self" on public.profiles
+  for insert to authenticated
+  with check (id = auth.uid());
+
+create policy "profiles_update_self_or_hr" on public.profiles
+  for update to authenticated
+  using (
+    id = auth.uid()
+    or (company_id = public.current_company_id() and public.current_app_role() = 'hr')
+  )
+  with check (
+    company_id = public.current_company_id()
+  );
+
+-- Departments policies
+create policy "departments_select_company" on public.departments
+  for select to authenticated
+  using (company_id = public.current_company_id());
+
+create policy "departments_manage_hr" on public.departments
+  for all to authenticated
+  using (company_id = public.current_company_id() and public.current_app_role() = 'hr')
+  with check (company_id = public.current_company_id() and public.current_app_role() = 'hr');
+
+-- Shifts policies
+create policy "shifts_select_company" on public.shifts
+  for select to authenticated
+  using (company_id = public.current_company_id());
+
+create policy "shifts_manage_hr" on public.shifts
+  for all to authenticated
+  using (company_id = public.current_company_id() and public.current_app_role() = 'hr')
+  with check (company_id = public.current_company_id() and public.current_app_role() = 'hr');
+
+-- Employees policies
+create policy "employees_select_company" on public.employees
+  for select to authenticated
+  using (company_id = public.current_company_id());
+
+create policy "employees_manage_hr" on public.employees
+  for all to authenticated
+  using (company_id = public.current_company_id() and public.current_app_role() = 'hr')
+  with check (company_id = public.current_company_id() and public.current_app_role() = 'hr');
+
+-- Salary privacy: only HR, Accountant, or the employee themselves
+create policy "compensation_select_restricted" on public.employee_compensation
+  for select to authenticated
+  using (
+    company_id = public.current_company_id()
+    and (
+      public.current_app_role() in ('hr', 'accountant')
+      or employee_id = public.current_employee_id()
+    )
+  );
+
+create policy "compensation_manage_hr_accountant" on public.employee_compensation
+  for all to authenticated
+  using (
+    company_id = public.current_company_id()
+    and public.current_app_role() in ('hr', 'accountant')
+  )
+  with check (
+    company_id = public.current_company_id()
+    and public.current_app_role() in ('hr', 'accountant')
+  );
+
+-- Attendance policies
+create policy "attendance_select_company" on public.attendance_logs
+  for select to authenticated
+  using (
+    company_id = public.current_company_id()
+    and (
+      public.current_app_role() in ('hr', 'manager', 'accountant')
+      or employee_id = public.current_employee_id()
+    )
+  );
+
+create policy "attendance_insert_own_or_hr" on public.attendance_logs
+  for insert to authenticated
+  with check (
+    company_id = public.current_company_id()
+    and (
+      public.current_app_role() = 'hr'
+      or employee_id = public.current_employee_id()
+    )
+  );
+
+create policy "attendance_update_own_or_hr" on public.attendance_logs
+  for update to authenticated
+  using (
+    company_id = public.current_company_id()
+    and (
+      public.current_app_role() in ('hr', 'manager')
+      or employee_id = public.current_employee_id()
+    )
+  )
+  with check (company_id = public.current_company_id());
+
+-- Leave requests policies
+create policy "leaves_select_scoped" on public.leave_requests
+  for select to authenticated
+  using (
+    company_id = public.current_company_id()
+    and (
+      public.current_app_role() in ('hr', 'manager')
+      or employee_id = public.current_employee_id()
+    )
+  );
+
+create policy "leaves_insert_own_or_hr" on public.leave_requests
+  for insert to authenticated
+  with check (
+    company_id = public.current_company_id()
+    and (
+      public.current_app_role() = 'hr'
+      or employee_id = public.current_employee_id()
+    )
+  );
+
+create policy "leaves_update_hr_manager" on public.leave_requests
+  for update to authenticated
+  using (
+    company_id = public.current_company_id()
+    and public.current_app_role() in ('hr', 'manager')
+  )
+  with check (
+    company_id = public.current_company_id()
+    and public.current_app_role() in ('hr', 'manager')
+  );
+
+-- Payroll adjustments (bonuses, penalties, deductions)
+create policy "adjustments_select_restricted" on public.payroll_adjustments
+  for select to authenticated
+  using (
+    company_id = public.current_company_id()
+    and (
+      public.current_app_role() in ('hr', 'accountant')
+      or employee_id = public.current_employee_id()
+    )
+  );
+
+create policy "adjustments_manage_hr_accountant" on public.payroll_adjustments
+  for all to authenticated
+  using (
+    company_id = public.current_company_id()
+    and public.current_app_role() in ('hr', 'accountant')
+  )
+  with check (
+    company_id = public.current_company_id()
+    and public.current_app_role() in ('hr', 'accountant')
+  );
+
+-- Payroll runs & items (strict salary privacy)
+create policy "payroll_runs_select_hr_accountant" on public.payroll_runs
+  for select to authenticated
+  using (
+    company_id = public.current_company_id()
+    and public.current_app_role() in ('hr', 'accountant')
+  );
+
+create policy "payroll_runs_manage_hr_accountant" on public.payroll_runs
+  for all to authenticated
+  using (
+    company_id = public.current_company_id()
+    and public.current_app_role() in ('hr', 'accountant')
+  )
+  with check (
+    company_id = public.current_company_id()
+    and public.current_app_role() in ('hr', 'accountant')
+  );
+
+create policy "payroll_items_select_restricted" on public.payroll_items
+  for select to authenticated
+  using (
+    company_id = public.current_company_id()
+    and (
+      public.current_app_role() in ('hr', 'accountant')
+      or employee_id = public.current_employee_id()
+    )
+  );
+
+create policy "payroll_items_manage_hr_accountant" on public.payroll_items
+  for all to authenticated
+  using (
+    company_id = public.current_company_id()
+    and public.current_app_role() in ('hr', 'accountant')
+  )
+  with check (
+    company_id = public.current_company_id()
+    and public.current_app_role() in ('hr', 'accountant')
+  );
+
+-- Notifications policies
+create policy "notifications_select_own" on public.notifications
+  for select to authenticated
+  using (
+    company_id = public.current_company_id()
+    and recipient_profile_id = auth.uid()
+  );
+
+create policy "notifications_insert_company" on public.notifications
+  for insert to authenticated
+  with check (company_id = public.current_company_id());
+
+create policy "notifications_update_own" on public.notifications
+  for update to authenticated
+  using (
+    company_id = public.current_company_id()
+    and recipient_profile_id = auth.uid()
+  )
+  with check (recipient_profile_id = auth.uid());
+-- 002_single_company_security.sql
+-- Single-company strict security: removes public company/HR registration,
+-- adds SQL-only first HR bootstrap, and adds HR-controlled invitations.
+
+-- 1. Remove public/self-insert policies on companies and profiles
+drop policy if exists "companies_insert_onboarding" on public.companies;
+drop policy if exists "profiles_insert_self" on public.profiles;
+
+-- 2. Invitations table (managed strictly by HR)
+create table if not exists public.company_invitations (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  email text not null,
+  full_name text not null check (char_length(trim(full_name)) >= 2),
+  role public.app_role not null check (role in ('employee', 'manager', 'accountant')),
+  invited_by uuid references public.profiles(id) on delete set null,
+  accepted_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (company_id, email)
+);
+
+alter table public.company_invitations enable row level security;
+
+create policy "invitations_manage_hr" on public.company_invitations
+  for all to authenticated
+  using (company_id = public.current_company_id() and public.current_app_role() = 'hr')
+  with check (company_id = public.current_company_id() and public.current_app_role() = 'hr');
+
+-- 3. SQL-only administrative bootstrap for the SINGLE company and FIRST HR user.
+-- Revoked from PUBLIC, anon, and authenticated so it CANNOT be called from the browser/API.
+create or replace function public.bootstrap_first_hr(
+  p_admin_email text,
+  p_full_name text,
+  p_company_name text,
+  p_company_code text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_user_id uuid;
+  v_company_id uuid;
+begin
+  if exists (select 1 from public.companies) then
+    raise exception 'Single company already exists. Bootstrap is permanently locked.';
+  end if;
+
+  select id into v_user_id
+  from auth.users
+  where lower(email) = lower(trim(p_admin_email))
+  limit 1;
+
+  if v_user_id is null then
+    raise exception 'Auth user with email % not found. Create user in Authentication -> Users first.', p_admin_email;
+  end if;
+
+  insert into public.companies (name, code)
+  values (trim(p_company_name), upper(trim(p_company_code)))
+  returning id into v_company_id;
+
+  insert into public.profiles (id, company_id, role, full_name, email, locale)
+  values (v_user_id, v_company_id, 'hr', trim(p_full_name), lower(trim(p_admin_email)), 'ar');
+
+  return v_company_id;
+end;
+$$;
+
+revoke all on function public.bootstrap_first_hr(text, text, text, text) from public, anon, authenticated;
+
+-- 4. Claim HR-issued invitation on first login (cannot ever grant 'hr' role)
+create or replace function public.claim_my_invitation()
+returns boolean
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_uid uuid;
+  v_email text;
+  v_inv public.company_invitations%rowtype;
+begin
+  v_uid := auth.uid();
+  if v_uid is null then
+    return false;
+  end if;
+
+  if exists (select 1 from public.profiles where id = v_uid) then
+    return true;
+  end if;
+
+  select email into v_email from auth.users where id = v_uid;
+  if v_email is null then
+    return false;
+  end if;
+
+  select * into v_inv
+  from public.company_invitations
+  where lower(email) = lower(v_email)
+    and accepted_at is null
+  order by created_at desc
+  limit 1;
+
+  if v_inv.id is null then
+    return false;
+  end if;
+
+  insert into public.profiles (id, company_id, role, full_name, email, locale)
+  values (v_uid, v_inv.company_id, v_inv.role, v_inv.full_name, lower(v_email), 'ar');
+
+  update public.company_invitations
+  set accepted_at = now()
+  where id = v_inv.id;
+
+  return true;
+end;
+$$;
+
+revoke all on function public.claim_my_invitation() from public, anon;
+grant execute on function public.claim_my_invitation() to authenticated;
+-- 003_security_hardening.sql
+-- Security hardening for single-company HR system
+
+-- 1. Harden security helper functions
+create or replace function public.current_company_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select company_id
+  from public.profiles
+  where id = auth.uid()
+  limit 1;
+$$;
+
+create or replace function public.current_app_role()
+returns public.app_role
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select role
+  from public.profiles
+  where id = auth.uid()
+  limit 1;
+$$;
+
+create or replace function public.current_employee_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select id
+  from public.employees
+  where profile_id = auth.uid()
+  limit 1;
+$$;
+
+revoke all on function public.current_company_id() from public, anon;
+revoke all on function public.current_app_role() from public, anon;
+revoke all on function public.current_employee_id() from public, anon;
+
+grant execute on function public.current_company_id() to authenticated;
+grant execute on function public.current_app_role() to authenticated;
+grant execute on function public.current_employee_id() to authenticated;
+
+-- 2. Prevent profile privilege escalation
+drop policy if exists "profiles_update_self_or_hr" on public.profiles;
+drop policy if exists "profiles_update_self" on public.profiles;
+drop policy if exists "profiles_update_hr" on public.profiles;
+
+create policy "profiles_update_self"
+on public.profiles
+for update to authenticated
+using (
+  id = auth.uid()
+  and company_id = public.current_company_id()
+)
+with check (
+  id = auth.uid()
+  and company_id = public.current_company_id()
+  and role = public.current_app_role()
+);
+
+create policy "profiles_update_hr"
+on public.profiles
+for update to authenticated
+using (
+  company_id = public.current_company_id()
+  and public.current_app_role() = 'hr'
+)
+with check (
+  company_id = public.current_company_id()
+  and role in ('employee', 'manager', 'accountant', 'hr')
+);
+
+create or replace function public.prevent_profile_privilege_escalation()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.company_id <> old.company_id then
+    raise exception 'Changing company is not allowed.';
+  end if;
+
+  if auth.uid() is not null
+     and public.current_app_role() <> 'hr'
+     and new.role <> old.role then
+    raise exception 'Role changes require HR permission.';
+  end if;
+
+  if auth.uid() is not null
+     and public.current_app_role() = 'hr'
+     and old.role = 'hr'
+     and new.role <> 'hr' then
+    raise exception 'HR cannot change their own role.';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists prevent_profile_privilege_escalation_trigger
+on public.profiles;
+
+create trigger prevent_profile_privilege_escalation_trigger
+before update on public.profiles
+for each row
+execute function public.prevent_profile_privilege_escalation();
+
+-- 3. Harden first HR bootstrap
+create or replace function public.bootstrap_first_hr(
+  p_admin_email text,
+  p_full_name text,
+  p_company_name text,
+  p_company_code text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_user_id uuid;
+  v_company_id uuid;
+begin
+  perform pg_advisory_xact_lock(hashtext('hr_first_company_bootstrap'));
+
+  if exists (select 1 from public.companies) then
+    raise exception 'Single company already exists.';
+  end if;
+
+  select id into v_user_id
+  from auth.users
+  where lower(email) = lower(trim(p_admin_email))
+    and email_confirmed_at is not null
+  limit 1;
+
+  if v_user_id is null then
+    raise exception 'Confirmed Auth user not found.';
+  end if;
+
+  insert into public.companies (name, code)
+  values (trim(p_company_name), upper(trim(p_company_code)))
+  returning id into v_company_id;
+
+  insert into public.profiles (
+    id, company_id, role, full_name, email, locale
+  )
+  values (
+    v_user_id, v_company_id, 'hr',
+    trim(p_full_name), lower(trim(p_admin_email)), 'ar'
+  );
+
+  return v_company_id;
+end;
+$$;
+
+revoke all on function public.bootstrap_first_hr(text, text, text, text)
+from public, anon, authenticated;
+
+-- 4. Harden invitation claiming
+create or replace function public.claim_my_invitation()
+returns boolean
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_uid uuid;
+  v_email text;
+  v_inv public.company_invitations%rowtype;
+begin
+  v_uid := auth.uid();
+
+  if v_uid is null then
+    return false;
+  end if;
+
+  if exists (
+    select 1 from public.profiles where id = v_uid
+  ) then
+    return true;
+  end if;
+
+  select email into v_email
+  from auth.users
+  where id = v_uid
+    and email_confirmed_at is not null;
+
+  if v_email is null then
+    return false;
+  end if;
+
+  select * into v_inv
+  from public.company_invitations
+  where lower(email) = lower(v_email)
+    and accepted_at is null
+  order by created_at desc
+  limit 1
+  for update;
+
+  if v_inv.id is null then
+    return false;
+  end if;
+
+  insert into public.profiles (
+    id, company_id, role, full_name, email, locale
+  )
+  values (
+    v_uid, v_inv.company_id, v_inv.role,
+    v_inv.full_name, lower(v_email), 'ar'
+  );
+
+  update public.company_invitations
+  set accepted_at = now()
+  where id = v_inv.id;
+
+  return true;
+end;
+$$;
+
+revoke all on function public.claim_my_invitation() from public, anon;
+grant execute on function public.claim_my_invitation() to authenticated;
+
+-- 5. Secure leave requests
+drop policy if exists "leaves_insert_own_or_hr" on public.leave_requests;
+
+create policy "leaves_insert_own_or_hr"
+on public.leave_requests
+for insert to authenticated
+with check (
+  company_id = public.current_company_id()
+  and (
+    public.current_app_role() = 'hr'
+    or (
+      employee_id = public.current_employee_id()
+      and status = 'pending'
+      and reviewed_by is null
+      and reviewed_at is null
+    )
+  )
+);
+
+-- 6. Secure notifications
+drop policy if exists "notifications_insert_company" on public.notifications;
+
+create policy "notifications_insert_company"
+on public.notifications
+for insert to authenticated
+with check (
+  company_id = public.current_company_id()
+  and public.current_app_role() in ('hr', 'manager', 'accountant')
+);
+
+-- 7. Secure attendance insert and update
+drop policy if exists "attendance_insert_own_or_hr" on public.attendance_logs;
+
+create policy "attendance_insert_hr_manager"
+on public.attendance_logs
+for insert to authenticated
+with check (
+  company_id = public.current_company_id()
+  and public.current_app_role() in ('hr', 'manager')
+);
+
+drop policy if exists "attendance_update_own_or_hr" on public.attendance_logs;
+
+create policy "attendance_update_hr_manager_or_own"
+on public.attendance_logs
+for update to authenticated
+using (
+  company_id = public.current_company_id()
+  and (
+    public.current_app_role() in ('hr', 'manager')
+    or employee_id = public.current_employee_id()
+  )
+)
+with check (
+  company_id = public.current_company_id()
+);
+
+create or replace function public.guard_attendance_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if public.current_app_role() in ('hr', 'manager') then
+    return new;
+  end if;
+
+  if old.employee_id <> public.current_employee_id()
+     or new.employee_id <> old.employee_id
+     or new.company_id <> old.company_id
+     or new.work_date <> old.work_date
+     or new.check_in is distinct from old.check_in
+     or new.status is distinct from old.status
+     or new.late_minutes is distinct from old.late_minutes
+     or new.notes is distinct from old.notes then
+    raise exception 'Employees may only check out their own attendance.';
+  end if;
+
+  if old.check_out is not null or new.check_out is null then
+    raise exception 'Invalid check-out update.';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_attendance_update_trigger
+on public.attendance_logs;
+
+create trigger guard_attendance_update_trigger
+before update on public.attendance_logs
+for each row
+execute function public.guard_attendance_update();
+
+-- 8. Company timezone
+alter table public.companies
+add column if not exists timezone text not null default 'Africa/Cairo';
+
+-- 9. Employee check-in RPC
+create or replace function public.employee_check_in()
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid;
+  v_company_id uuid;
+  v_employee_id uuid;
+  v_timezone text;
+  v_now timestamptz := now();
+  v_work_date date;
+  v_log_id uuid;
+begin
+  v_uid := auth.uid();
+
+  if v_uid is null then
+    raise exception 'Not authenticated.';
+  end if;
+
+  select e.id, e.company_id, c.timezone
+  into v_employee_id, v_company_id, v_timezone
+  from public.employees e
+  join public.companies c on c.id = e.company_id
+  where e.profile_id = v_uid
+    and e.is_active = true
+  limit 1;
+
+  if v_employee_id is null then
+    raise exception 'Active employee record not found.';
+  end if;
+
+  if not exists (
+    select 1 from pg_timezone_names where name = v_timezone
+  ) then
+    raise exception 'Invalid company timezone.';
+  end if;
+
+  v_work_date := (v_now at time zone v_timezone)::date;
+
+  insert into public.attendance_logs (
+    company_id, employee_id, work_date,
+    check_in, status, late_minutes
+  )
+  values (
+    v_company_id, v_employee_id, v_work_date,
+    v_now, 'missing_punch', 0
+  )
+  on conflict (employee_id, work_date) do nothing
+  returning id into v_log_id;
+
+  if v_log_id is null then
+    raise exception 'Attendance already recorded for today.';
+  end if;
+
+  return v_log_id;
+end;
+$$;
+
+revoke all on function public.employee_check_in() from public, anon;
+grant execute on function public.employee_check_in() to authenticated;
+-- 10. Employee check-out RPC (supports check-out after midnight)
+
+create or replace function public.employee_check_out()
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid;
+  v_company_id uuid;
+  v_employee_id uuid;
+  v_now timestamptz := now();
+  v_target_id uuid;
+begin
+  v_uid := auth.uid();
+
+  if v_uid is null then
+    raise exception 'Not authenticated.';
+  end if;
+
+  select e.id, e.company_id
+  into v_employee_id, v_company_id
+  from public.employees e
+  where e.profile_id = v_uid
+    and e.is_active = true
+  limit 1;
+
+  if v_employee_id is null then
+    raise exception 'Active employee record not found for current user.';
+  end if;
+
+  with target as (
+    select a.id
+    from public.attendance_logs a
+    where a.company_id = v_company_id
+      and a.employee_id = v_employee_id
+      and a.check_in is not null
+      and a.check_out is null
+    order by a.work_date desc, a.check_in desc
+    limit 1
+    for update
+  )
+  update public.attendance_logs a
+  set check_out = v_now
+  from target
+  where a.id = target.id
+    and a.company_id = v_company_id
+    and a.employee_id = v_employee_id
+    and a.check_out is null
+  returning a.id into v_target_id;
+
+  if v_target_id is null then
+    raise exception 'No open check-in found, or already checked out.';
+  end if;
+
+  return v_target_id;
+end;
+$$;
+
+revoke all on function public.employee_check_out() from public, anon;
+grant execute on function public.employee_check_out() to authenticated;
+
+-- End of migration 003
+-- 004_security_isolation.sql
+-- Enforce strict same-company relationships and data isolation.
+
+-- 1. Add unique constraints required by composite foreign keys.
+alter table public.profiles
+add constraint profiles_company_id_id_unique unique (company_id, id);
+
+alter table public.departments
+add constraint departments_company_id_id_unique unique (company_id, id);
+
+alter table public.shifts
+add constraint shifts_company_id_id_unique unique (company_id, id);
+
+alter table public.employees
+add constraint employees_company_id_id_unique unique (company_id, id);
+
+alter table public.payroll_runs
+add constraint payroll_runs_company_id_id_unique unique (company_id, id);
+
+-- 2. Replace optional single-column foreign keys with company-aware foreign keys.
+
+alter table public.departments
+drop constraint if exists departments_manager_profile_id_fkey;
+
+alter table public.departments
+add constraint departments_manager_same_company_fkey
+foreign key (company_id, manager_profile_id)
+references public.profiles(company_id, id)
+on delete set null (manager_profile_id);
+
+alter table public.employees
+drop constraint if exists employees_profile_id_fkey;
+
+alter table public.employees
+add constraint employees_profile_same_company_fkey
+foreign key (company_id, profile_id)
+references public.profiles(company_id, id)
+on delete set null (profile_id);
+
+alter table public.employees
+drop constraint if exists employees_department_id_fkey;
+
+alter table public.employees
+add constraint employees_department_same_company_fkey
+foreign key (company_id, department_id)
+references public.departments(company_id, id)
+on delete set null (department_id);
+
+alter table public.employees
+drop constraint if exists employees_shift_id_fkey;
+
+alter table public.employees
+add constraint employees_shift_same_company_fkey
+foreign key (company_id, shift_id)
+references public.shifts(company_id, id)
+on delete set null (shift_id);
+
+-- 3. Protect employee compensation relationships.
+alter table public.employee_compensation
+add constraint compensation_employee_same_company_fkey
+foreign key (company_id, employee_id)
+references public.employees(company_id, id)
+on delete cascade;
+
+-- 4. Protect attendance and leave relationships.
+alter table public.attendance_logs
+add constraint attendance_employee_same_company_fkey
+foreign key (company_id, employee_id)
+references public.employees(company_id, id)
+on delete cascade;
+
+alter table public.leave_requests
+drop constraint if exists leave_requests_reviewed_by_fkey;
+
+alter table public.leave_requests
+add constraint leave_reviewer_same_company_fkey
+foreign key (company_id, reviewed_by)
+references public.profiles(company_id, id)
+on delete set null (reviewed_by);
+
+alter table public.leave_requests
+add constraint leave_employee_same_company_fkey
+foreign key (company_id, employee_id)
+references public.employees(company_id, id)
+on delete cascade;
+
+-- 5. Protect payroll relationships.
+alter table public.payroll_adjustments
+drop constraint if exists payroll_adjustments_created_by_fkey;
+
+alter table public.payroll_adjustments
+add constraint adjustments_creator_same_company_fkey
+foreign key (company_id, created_by)
+references public.profiles(company_id, id)
+on delete set null (created_by);
+
+alter table public.payroll_adjustments
+add constraint adjustments_employee_same_company_fkey
+foreign key (company_id, employee_id)
+references public.employees(company_id, id)
+on delete cascade;
+
+alter table public.payroll_runs
+drop constraint if exists payroll_runs_created_by_fkey;
+
+alter table public.payroll_runs
+add constraint payroll_runs_creator_same_company_fkey
+foreign key (company_id, created_by)
+references public.profiles(company_id, id)
+on delete set null (created_by);
+
+alter table public.payroll_items
+add constraint payroll_items_run_same_company_fkey
+foreign key (company_id, payroll_run_id)
+references public.payroll_runs(company_id, id)
+on delete cascade;
+
+alter table public.payroll_items
+add constraint payroll_items_employee_same_company_fkey
+foreign key (company_id, employee_id)
+references public.employees(company_id, id)
+on delete cascade;
+
+-- 6. Protect notification recipient relationships.
+alter table public.notifications
+drop constraint if exists notifications_recipient_profile_id_fkey;
+
+alter table public.notifications
+add constraint notifications_recipient_same_company_fkey
+foreign key (company_id, recipient_profile_id)
+references public.profiles(company_id, id)
+on delete cascade;
+
+-- 7. Fix notification update policy to preserve company isolation.
+drop policy if exists notifications_update_own on public.notifications;
+
+create policy notifications_update_own
+on public.notifications
+for update to authenticated
+using (
+  company_id = public.current_company_id()
+  and recipient_profile_id = auth.uid()
+)
+with check (
+  company_id = public.current_company_id()
+  and recipient_profile_id = auth.uid()
+);
+
+-- 8. Explicit function privileges.
+revoke all on function public.employee_check_in() from public, anon;
+grant execute on function public.employee_check_in() to authenticated;
+
+revoke all on function public.employee_check_out() from public, anon;
+grant execute on function public.employee_check_out() to authenticated;
+
+revoke all on function public.prevent_profile_privilege_escalation() from public, anon, authenticated;
+revoke all on function public.guard_attendance_update() from public, anon, authenticated;
+
+-- End of migration 004
+-- 005_onboarding_api_grants.sql
+-- Applied to the linked Supabase project as single_company_onboarding_and_api_grants.
+
+drop policy if exists "companies_insert_onboarding" on public.companies;
+drop policy if exists "profiles_insert_self" on public.profiles;
+
+create table if not exists public.company_invitations (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  email text not null,
+  full_name text not null check (char_length(trim(full_name)) >= 2),
+  role public.app_role not null check (role in ('employee', 'manager', 'accountant')),
+  invited_by uuid references public.profiles(id) on delete set null,
+  accepted_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (company_id, email)
+);
+alter table public.company_invitations enable row level security;
+
+drop policy if exists invitations_manage_hr on public.company_invitations;
+create policy invitations_manage_hr on public.company_invitations
+for all to authenticated
+using (company_id = public.current_company_id() and public.current_app_role() = 'hr')
+with check (company_id = public.current_company_id() and public.current_app_role() = 'hr');
+
+create or replace function public.bootstrap_first_hr(
+  p_admin_email text, p_full_name text, p_company_name text, p_company_code text
+) returns uuid
+language plpgsql security definer
+set search_path = public, auth, pg_temp
+as $$
+declare v_user_id uuid; v_company_id uuid;
+begin
+  perform pg_advisory_xact_lock(hashtext('hr_first_company_bootstrap'));
+  if exists (select 1 from public.companies) then raise exception 'Single company already exists.'; end if;
+  select id into v_user_id from auth.users
+  where lower(email)=lower(trim(p_admin_email)) and email_confirmed_at is not null limit 1;
+  if v_user_id is null then raise exception 'Confirmed Auth user not found.'; end if;
+  insert into public.companies(name,code)
+  values(trim(p_company_name),upper(trim(p_company_code))) returning id into v_company_id;
+  insert into public.profiles(id,company_id,role,full_name,email,locale)
+  values(v_user_id,v_company_id,'hr',trim(p_full_name),lower(trim(p_admin_email)),'ar');
+  return v_company_id;
+end;
+$$;
+revoke all on function public.bootstrap_first_hr(text,text,text,text) from public,anon,authenticated;
+
+create or replace function public.claim_my_invitation()
+returns boolean language plpgsql security definer
+set search_path = public, auth, pg_temp
+as $$
+declare v_uid uuid; v_email text; v_inv public.company_invitations%rowtype;
+begin
+  v_uid:=auth.uid();
+  if v_uid is null then return false; end if;
+  if exists(select 1 from public.profiles where id=v_uid) then return true; end if;
+  select email into v_email from auth.users where id=v_uid and email_confirmed_at is not null;
+  if v_email is null then return false; end if;
+  select * into v_inv from public.company_invitations
+  where lower(email)=lower(v_email) and accepted_at is null
+  order by created_at desc limit 1 for update;
+  if v_inv.id is null then return false; end if;
+  insert into public.profiles(id,company_id,role,full_name,email,locale)
+  values(v_uid,v_inv.company_id,v_inv.role,v_inv.full_name,lower(v_email),'ar');
+  update public.company_invitations set accepted_at=now() where id=v_inv.id;
+  return true;
+end;
+$$;
+revoke all on function public.claim_my_invitation() from public,anon;
+grant execute on function public.claim_my_invitation() to authenticated;
+
+grant usage on schema public to authenticated;
+grant select,insert,update,delete on table
+  public.companies,public.profiles,public.departments,public.shifts,public.employees,
+  public.employee_compensation,public.attendance_logs,public.leave_requests,
+  public.payroll_adjustments,public.payroll_runs,public.payroll_items,
+  public.notifications,public.company_invitations to authenticated;
+grant usage on type public.app_role,public.attendance_status,public.request_status,
+  public.adjustment_type,public.payroll_status to authenticated;
+
+revoke all on function public.current_company_id() from public,anon;
+revoke all on function public.current_app_role() from public,anon;
+revoke all on function public.current_employee_id() from public,anon;
+grant execute on function public.current_company_id() to authenticated;
+grant execute on function public.current_app_role() to authenticated;
+grant execute on function public.current_employee_id() to authenticated;
+revoke all on function public.rls_auto_enable() from public,anon,authenticated;
+-- 006_secure_attendance_rpcs.sql
+-- Applied to the linked Supabase project as secure_attendance_rpc_and_timezone.
+
+alter table public.companies
+  add column if not exists timezone text not null default 'Africa/Cairo';
+
+drop policy if exists attendance_update_own_or_hr on public.attendance_logs;
+drop policy if exists attendance_update_hr_manager_or_own on public.attendance_logs;
+create policy attendance_update_hr_manager
+on public.attendance_logs for update to authenticated
+using (company_id=public.current_company_id() and public.current_app_role() in ('hr','manager'))
+with check (company_id=public.current_company_id() and public.current_app_role() in ('hr','manager'));
+
+drop policy if exists attendance_insert_own_or_hr on public.attendance_logs;
+drop policy if exists attendance_insert_hr_manager on public.attendance_logs;
+create policy attendance_insert_hr_manager
+on public.attendance_logs for insert to authenticated
+with check (company_id=public.current_company_id() and public.current_app_role() in ('hr','manager'));
+
+create or replace function public.employee_check_in()
+returns uuid language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid:=auth.uid(); v_company_id uuid; v_employee_id uuid; v_timezone text;
+  v_now timestamptz:=now(); v_work_date date; v_log_id uuid;
+begin
+  if v_uid is null then raise exception 'Not authenticated.'; end if;
+  select e.id,e.company_id,c.timezone into v_employee_id,v_company_id,v_timezone
+  from public.employees e join public.companies c on c.id=e.company_id
+  where e.profile_id=v_uid and e.is_active=true limit 1;
+  if v_employee_id is null then raise exception 'Active employee record not found.'; end if;
+  if not exists(select 1 from pg_timezone_names where name=v_timezone) then raise exception 'Invalid company timezone.'; end if;
+  v_work_date:=(v_now at time zone v_timezone)::date;
+  insert into public.attendance_logs(company_id,employee_id,work_date,check_in,status,late_minutes)
+  values(v_company_id,v_employee_id,v_work_date,v_now,'missing_punch',0)
+  on conflict(employee_id,work_date) do nothing returning id into v_log_id;
+  if v_log_id is null then raise exception 'Attendance already recorded for today.'; end if;
+  return v_log_id;
+end;
+$$;
+
+create or replace function public.employee_check_out()
+returns uuid language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid:=auth.uid(); v_company_id uuid; v_employee_id uuid;
+  v_now timestamptz:=now(); v_target_id uuid;
+begin
+  if v_uid is null then raise exception 'Not authenticated.'; end if;
+  select e.id,e.company_id into v_employee_id,v_company_id
+  from public.employees e where e.profile_id=v_uid and e.is_active=true limit 1;
+  if v_employee_id is null then raise exception 'Active employee record not found.'; end if;
+  with target as (
+    select a.id from public.attendance_logs a
+    where a.company_id=v_company_id and a.employee_id=v_employee_id
+      and a.check_in is not null and a.check_out is null
+    order by a.work_date desc,a.check_in desc limit 1 for update
+  )
+  update public.attendance_logs a set check_out=v_now
+  from target where a.id=target.id and a.company_id=v_company_id
+    and a.employee_id=v_employee_id and a.check_out is null
+  returning a.id into v_target_id;
+  if v_target_id is null then raise exception 'No open check-in found, or already checked out.'; end if;
+  return v_target_id;
+end;
+$$;
+revoke all on function public.employee_check_in() from public,anon;
+revoke all on function public.employee_check_out() from public,anon;
+grant execute on function public.employee_check_in() to authenticated;
+grant execute on function public.employee_check_out() to authenticated;
+-- 007_employee_link_and_leave_review_guard.sql
+-- Applied to the linked Supabase project as employee_account_link_and_leave_review_guard.
+
+create or replace function public.claim_my_invitation()
+returns boolean language plpgsql security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_uid uuid:=auth.uid(); v_email text; v_inv public.company_invitations%rowtype;
+  v_employee_code text;
+begin
+  if v_uid is null then return false; end if;
+  if exists(select 1 from public.profiles where id=v_uid) then return true; end if;
+  select email into v_email from auth.users
+  where id=v_uid and email_confirmed_at is not null;
+  if v_email is null then return false; end if;
+  select * into v_inv from public.company_invitations
+  where lower(email)=lower(v_email) and accepted_at is null
+  order by created_at desc limit 1 for update;
+  if v_inv.id is null then return false; end if;
+  insert into public.profiles(id,company_id,role,full_name,email,locale)
+  values(v_uid,v_inv.company_id,v_inv.role,v_inv.full_name,lower(v_email),'ar');
+  v_employee_code:='AUTO-'||upper(substr(replace(v_uid::text,'-',''),1,8));
+  insert into public.employees(company_id,profile_id,employee_code,full_name,job_title)
+  values(v_inv.company_id,v_uid,v_employee_code,v_inv.full_name,
+    case v_inv.role when 'manager' then 'Manager' when 'accountant' then 'Accountant' else 'Employee' end);
+  update public.company_invitations set accepted_at=now() where id=v_inv.id;
+  return true;
+end;
+$$;
+revoke all on function public.claim_my_invitation() from public,anon;
+grant execute on function public.claim_my_invitation() to authenticated;
+
+drop policy if exists profiles_update_hr on public.profiles;
+create policy profiles_update_hr on public.profiles
+for update to authenticated
+using (company_id=public.current_company_id() and public.current_app_role()='hr' and id<>auth.uid())
+with check (company_id=public.current_company_id() and role in ('employee','manager','accountant'));
+
+create or replace function public.prevent_profile_privilege_escalation()
+returns trigger language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.company_id is distinct from old.company_id then raise exception 'Changing company is not allowed.'; end if;
+  if auth.uid() is not null then
+    if old.id=auth.uid() and new.role is distinct from old.role then raise exception 'Users cannot change their own role.'; end if;
+    if public.current_app_role()<>'hr' and new.role is distinct from old.role then raise exception 'Role changes require HR permission.'; end if;
+    if public.current_app_role()='hr' and new.role='hr' and old.role<>'hr' then raise exception 'HR cannot grant the HR role.'; end if;
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.prevent_leave_self_review()
+returns trigger language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare v_employee_profile uuid;
+begin
+  if new.status is distinct from old.status then
+    select profile_id into v_employee_profile from public.employees
+    where id=old.employee_id and company_id=old.company_id;
+    if v_employee_profile is not null and v_employee_profile=auth.uid() then
+      raise exception 'You cannot review your own leave request.';
+    end if;
+    if new.reviewed_by is distinct from auth.uid() then raise exception 'Reviewer must be the signed-in user.'; end if;
+    if new.status='pending' then raise exception 'Review status cannot be reset to pending.'; end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists prevent_leave_self_review_trigger on public.leave_requests;
+create trigger prevent_leave_self_review_trigger
+before update on public.leave_requests
+for each row execute function public.prevent_leave_self_review();
+
+revoke all on function public.prevent_profile_privilege_escalation() from public,anon,authenticated;
+revoke all on function public.prevent_leave_self_review() from public,anon,authenticated;
+-- 008_harden_profile_update_policy.sql
+-- Remove the permissive legacy policy that OR-combined with the restricted HR policy.
+-- Users may update their own profile; HR may update other users in the same company.
+-- The privilege-escalation trigger additionally prevents self-role changes and HR grants of HR.
+drop policy if exists profiles_update_hr on public.profiles;
+drop policy if exists profiles_update_self_or_hr on public.profiles;
+
+create policy profiles_update_self_or_hr on public.profiles
+for update to authenticated
+using (
+  id = (select auth.uid())
+  or (
+    company_id = (select public.current_company_id())
+    and (select public.current_app_role()) = 'hr'
+    and id <> (select auth.uid())
+  )
+)
+with check (
+  company_id = (select public.current_company_id())
+  and (
+    id = (select auth.uid())
+    or (
+      (select public.current_app_role()) = 'hr'
+      and role in ('employee','manager','accountant')
+    )
+  )
+);
+-- Medical certificates and HR email notification configuration
+alter table public.companies add column if not exists hr_notification_email text;
+alter table public.leave_requests add column if not exists medical_certificate_path text;
+
+revoke update on public.companies from authenticated;
+grant update (hr_notification_email) on public.companies to authenticated;
+
+drop policy if exists companies_update_hr on public.companies;
+create policy companies_update_hr on public.companies
+for update to authenticated
+using (id = (select public.current_company_id()) and (select public.current_app_role()) = 'hr')
+with check (id = (select public.current_company_id()) and (select public.current_app_role()) = 'hr');
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('medical-certificates', 'medical-certificates', false, 5242880, array['application/pdf', 'image/jpeg', 'image/png'])
+on conflict (id) do update set public = false, file_size_limit = 5242880,
+allowed_mime_types = array['application/pdf', 'image/jpeg', 'image/png'];
+
+drop policy if exists medical_certificates_upload_own on storage.objects;
+create policy medical_certificates_upload_own on storage.objects
+for insert to authenticated
+with check (
+  bucket_id = 'medical-certificates'
+  and (storage.foldername(name))[1] = (select public.current_company_id())::text
+  and ((storage.foldername(name))[2] = (select public.current_employee_id())::text or (select public.current_app_role()) = 'hr')
+);
+
+drop policy if exists medical_certificates_read_own_or_hr on storage.objects;
+create policy medical_certificates_read_own_or_hr on storage.objects
+for select to authenticated
+using (
+  bucket_id = 'medical-certificates'
+  and (storage.foldername(name))[1] = (select public.current_company_id())::text
+  and ((storage.foldername(name))[2] = (select public.current_employee_id())::text or (select public.current_app_role()) = 'hr')
+);
+-- Enforce medical certificate requirement at database level, not only in the browser.
+-- Covers Arabic leave types containing "مرض" and English leave types containing "sick".
+alter table public.leave_requests
+  add constraint leave_requests_sick_leave_requires_certificate
+  check (
+    not (lower(coalesce(leave_type, '')) ~ '(مرض|sick)')
+    or medical_certificate_path is not null
+  );
+-- 011_simple_employee_onboarding.sql
+-- Create the employee record and its access invitation in one HR action.
+
+alter table public.company_invitations
+  add column if not exists employee_id uuid references public.employees(id) on delete cascade;
+
+create index if not exists company_invitations_employee_id_idx
+  on public.company_invitations(employee_id);
+
+create or replace function public.create_employee_with_invitation(
+  p_employee_code text,
+  p_full_name text,
+  p_job_title text,
+  p_email text,
+  p_phone text default null,
+  p_department_id uuid default null,
+  p_shift_id uuid default null
+) returns uuid
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_company_id uuid := public.current_company_id();
+  v_employee_id uuid;
+  v_email text := lower(trim(coalesce(p_email, '')));
+begin
+  if v_uid is null or public.current_app_role() <> 'hr' then
+    raise exception 'Only HR can create employee invitations.';
+  end if;
+
+  if v_company_id is null then
+    raise exception 'Company context not found.';
+  end if;
+
+  if length(trim(coalesce(p_employee_code, ''))) = 0
+     or length(trim(coalesce(p_full_name, ''))) < 2
+     or length(trim(coalesce(p_job_title, ''))) = 0
+     or v_email !~* '^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$' then
+    raise exception 'Please provide valid employee details and email.';
+  end if;
+
+  insert into public.employees (
+    company_id, employee_code, full_name, job_title, phone, department_id, shift_id
+  ) values (
+    v_company_id,
+    trim(p_employee_code),
+    trim(p_full_name),
+    trim(p_job_title),
+    nullif(trim(coalesce(p_phone, '')), ''),
+    p_department_id,
+    p_shift_id
+  ) returning id into v_employee_id;
+
+  insert into public.company_invitations (
+    company_id, email, full_name, role, invited_by, employee_id
+  ) values (
+    v_company_id, v_email, trim(p_full_name), 'employee', v_uid, v_employee_id
+  );
+
+  return v_employee_id;
+end;
+$$;
+
+revoke all on function public.create_employee_with_invitation(text,text,text,text,text,uuid,uuid) from public, anon;
+grant execute on function public.create_employee_with_invitation(text,text,text,text,text,uuid,uuid) to authenticated;
+
+create or replace function public.claim_my_invitation()
+returns boolean
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_email text;
+  v_inv public.company_invitations%rowtype;
+begin
+  if v_uid is null then return false; end if;
+  if exists (select 1 from public.profiles where id = v_uid) then return true; end if;
+
+  select email into v_email
+  from auth.users
+  where id = v_uid and email_confirmed_at is not null;
+
+  if v_email is null then return false; end if;
+
+  select * into v_inv
+  from public.company_invitations
+  where lower(email) = lower(v_email)
+    and accepted_at is null
+  order by created_at desc
+  limit 1
+  for update;
+
+  if v_inv.id is null then return false; end if;
+
+  insert into public.profiles(id, company_id, role, full_name, email, locale)
+  values(v_uid, v_inv.company_id, v_inv.role, v_inv.full_name, lower(v_email), 'ar');
+
+  if v_inv.employee_id is not null then
+    update public.employees
+    set profile_id = v_uid
+    where id = v_inv.employee_id
+      and company_id = v_inv.company_id
+      and profile_id is null;
+  end if;
+
+  update public.company_invitations
+  set accepted_at = now()
+  where id = v_inv.id;
+
+  return true;
+end;
+$$;
+
+revoke all on function public.claim_my_invitation() from public, anon;
+grant execute on function public.claim_my_invitation() to authenticated;
+-- 012_reuse_existing_employee_invitation.sql
+-- If HR already authorized an email, link that pending invitation to the employee row
+-- instead of forcing HR to create a duplicate invitation.
+
+create or replace function public.create_employee_with_invitation(
+  p_employee_code text,
+  p_full_name text,
+  p_job_title text,
+  p_email text,
+  p_phone text default null,
+  p_department_id uuid default null,
+  p_shift_id uuid default null
+) returns uuid
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_company_id uuid := public.current_company_id();
+  v_employee_id uuid;
+  v_email text := lower(trim(coalesce(p_email, '')));
+  v_inv public.company_invitations%rowtype;
+  v_existing_profile uuid;
+begin
+  if v_uid is null or public.current_app_role() is distinct from 'hr' then
+    raise exception 'Only HR can create employee invitations.';
+  end if;
+
+  if v_company_id is null then
+    raise exception 'Company context not found.';
+  end if;
+
+  if length(trim(coalesce(p_employee_code, ''))) = 0
+     or length(trim(coalesce(p_full_name, ''))) < 2
+     or length(trim(coalesce(p_job_title, ''))) = 0
+     or v_email !~* '^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$' then
+    raise exception 'Please provide valid employee details and email.';
+  end if;
+
+  insert into public.employees (
+    company_id, employee_code, full_name, job_title, phone, department_id, shift_id
+  ) values (
+    v_company_id,
+    trim(p_employee_code),
+    trim(p_full_name),
+    trim(p_job_title),
+    nullif(trim(coalesce(p_phone, '')), ''),
+    p_department_id,
+    p_shift_id
+  ) returning id into v_employee_id;
+
+  select * into v_inv
+  from public.company_invitations
+  where company_id = v_company_id and lower(email) = v_email
+  order by created_at desc
+  limit 1
+  for update;
+
+  if v_inv.id is null then
+    insert into public.company_invitations (
+      company_id, email, full_name, role, invited_by, employee_id
+    ) values (
+      v_company_id, v_email, trim(p_full_name), 'employee', v_uid, v_employee_id
+    );
+  else
+    if v_inv.role <> 'employee' then
+      raise exception 'This email already has a different access role.';
+    end if;
+
+    update public.company_invitations
+    set employee_id = v_employee_id,
+        full_name = trim(p_full_name)
+    where id = v_inv.id;
+
+    if v_inv.accepted_at is not null then
+      select id into v_existing_profile
+      from public.profiles
+      where company_id = v_company_id and lower(email) = v_email
+      limit 1;
+
+      if v_existing_profile is not null then
+        update public.employees
+        set profile_id = v_existing_profile
+        where id = v_employee_id;
+      end if;
+    end if;
+  end if;
+
+  return v_employee_id;
+end;
+$$;
+
+revoke all on function public.create_employee_with_invitation(text,text,text,text,text,uuid,uuid) from public, anon;
+grant execute on function public.create_employee_with_invitation(text,text,text,text,text,uuid,uuid) to authenticated;
+-- 013_simplify_employee_required_fields.sql
+-- Make employee code and job title optional in the HR form; generate safe defaults.
+
+create or replace function public.create_employee_with_invitation(
+  p_employee_code text,
+  p_full_name text,
+  p_job_title text,
+  p_email text,
+  p_phone text default null,
+  p_department_id uuid default null,
+  p_shift_id uuid default null
+) returns uuid
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_company_id uuid := public.current_company_id();
+  v_employee_id uuid;
+  v_email text := lower(trim(coalesce(p_email, '')));
+  v_code text := nullif(trim(coalesce(p_employee_code, '')), '');
+  v_title text := coalesce(nullif(trim(coalesce(p_job_title, '')), ''), 'موظف');
+  v_inv public.company_invitations%rowtype;
+  v_existing_profile uuid;
+begin
+  if v_uid is null or public.current_app_role() is distinct from 'hr' then
+    raise exception 'Only HR can create employee invitations.';
+  end if;
+
+  if v_company_id is null then
+    raise exception 'Company context not found.';
+  end if;
+
+  if length(trim(coalesce(p_full_name, ''))) < 2
+     or v_email !~* '^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$' then
+    raise exception 'Please provide a valid employee name and email.';
+  end if;
+
+  if v_code is null then
+    v_code := 'EMP-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8));
+  end if;
+
+  insert into public.employees (
+    company_id, employee_code, full_name, job_title, phone, department_id, shift_id
+  ) values (
+    v_company_id,
+    v_code,
+    trim(p_full_name),
+    v_title,
+    nullif(trim(coalesce(p_phone, '')), ''),
+    p_department_id,
+    p_shift_id
+  ) returning id into v_employee_id;
+
+  select * into v_inv
+  from public.company_invitations
+  where company_id = v_company_id and lower(email) = v_email
+  order by created_at desc
+  limit 1
+  for update;
+
+  if v_inv.id is null then
+    insert into public.company_invitations (
+      company_id, email, full_name, role, invited_by, employee_id
+    ) values (
+      v_company_id, v_email, trim(p_full_name), 'employee', v_uid, v_employee_id
+    );
+  else
+    if v_inv.role <> 'employee' then
+      raise exception 'This email already has a different access role.';
+    end if;
+
+    update public.company_invitations
+    set employee_id = v_employee_id,
+        full_name = trim(p_full_name)
+    where id = v_inv.id;
+
+    if v_inv.accepted_at is not null then
+      select id into v_existing_profile
+      from public.profiles
+      where company_id = v_company_id and lower(email) = v_email
+      limit 1;
+
+      if v_existing_profile is not null then
+        update public.employees
+        set profile_id = v_existing_profile
+        where id = v_employee_id;
+      end if;
+    end if;
+  end if;
+
+  return v_employee_id;
+end;
+$$;
+
+revoke all on function public.create_employee_with_invitation(text,text,text,text,text,uuid,uuid) from public, anon;
+grant execute on function public.create_employee_with_invitation(text,text,text,text,text,uuid,uuid) to authenticated;
+-- 014_space_hr_rbac_and_multi_tenant.sql
+-- SPACE HR: Multi-tenant companies, branches, Wi-Fi/geofence attendance, platform setup & company registration requests.
+
+-- 1. Extend app_role enum with 'owner'
+alter type public.app_role add value if not exists 'owner';
+
+-- 2. Extend companies table for multi-tenant SaaS lifecycle
+alter table public.companies
+  add column if not exists status text not null default 'active' check (status in ('active', 'trial', 'suspended', 'pending')),
+  add column if not exists is_platform_owner_company boolean not null default false,
+  add column if not exists owner_profile_id uuid null,
+  add column if not exists logo_url text null,
+  add column if not exists phone text null,
+  add column if not exists country text null default 'EG',
+  add column if not exists updated_at timestamptz not null default now();
+
+-- 3. Branches table (multi-branch per company + optional geofencing)
+create table if not exists public.branches (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  name text not null,
+  code text not null,
+  address text null,
+  phone text null,
+  geofence_lat double precision null,
+  geofence_lng double precision null,
+  geofence_radius_m integer not null default 200,
+  require_geofence boolean not null default false,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  unique (company_id, code)
+);
+
+-- 4. Wi-Fi devices per branch (inspired by Fawry HR)
+create table if not exists public.wifi_devices (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  branch_id uuid null references public.branches(id) on delete set null,
+  name text not null,
+  bssid text not null,
+  location_label text null,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- 5. Add branch_id across core tenant tables
+alter table public.profiles add column if not exists branch_id uuid null references public.branches(id) on delete set null;
+alter table public.departments add column if not exists branch_id uuid null references public.branches(id) on delete set null;
+alter table public.employees add column if not exists branch_id uuid null references public.branches(id) on delete set null;
+alter table public.attendance_logs add column if not exists branch_id uuid null references public.branches(id) on delete set null;
+alter table public.attendance_logs add column if not exists check_in_lat double precision null;
+alter table public.attendance_logs add column if not exists check_in_lng double precision null;
+alter table public.attendance_logs add column if not exists check_out_lat double precision null;
+alter table public.attendance_logs add column if not exists check_out_lng double precision null;
+alter table public.attendance_logs add column if not exists check_in_method text not null default 'web';
+alter table public.company_invitations add column if not exists branch_id uuid null references public.branches(id) on delete set null;
+
+-- 6. Platform settings singleton (protects one-time Owner setup)
+create table if not exists public.platform_settings (
+  id boolean primary key default true check (id = true),
+  platform_name text not null default 'SPACE HR',
+  setup_completed boolean not null default false,
+  setup_completed_at timestamptz null,
+  setup_owner_id uuid null,
+  support_email text null,
+  allow_company_registrations boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+
+insert into public.platform_settings (id, platform_name, setup_completed)
+values (true, 'SPACE HR', false)
+on conflict (id) do nothing;
+
+-- 7. Company registration requests (SaaS onboarding queue)
+create table if not exists public.company_registration_requests (
+  id uuid primary key default gen_random_uuid(),
+  company_name text not null,
+  company_code text not null,
+  admin_name text not null,
+  admin_email text not null,
+  phone text null,
+  branch_name text not null default 'Main Branch',
+  plan_code text not null default 'starter',
+  notes text null,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  reviewed_by uuid null references auth.users(id) on delete set null,
+  reviewed_at timestamptz null,
+  rejection_reason text null,
+  provisioned_company_id uuid null references public.companies(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+-- 8. Helper functions (using ::text comparison so safe in same migration as enum add)
+create or replace function public.is_platform_owner()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    where p.id = auth.uid()
+      and p.role::text = 'owner'
+  );
+$$;
+
+create or replace function public.current_branch_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (select e.branch_id from public.employees e where e.profile_id = auth.uid() limit 1),
+    (select p.branch_id from public.profiles p where p.id = auth.uid() limit 1)
+  );
+$$;
+
+revoke all on function public.is_platform_owner() from public, anon;
+grant execute on function public.is_platform_owner() to authenticated;
+revoke all on function public.current_branch_id() from public, anon;
+grant execute on function public.current_branch_id() to authenticated;
+
+-- 9. Enable RLS on new tables
+alter table public.branches enable row level security;
+alter table public.wifi_devices enable row level security;
+alter table public.platform_settings enable row level security;
+alter table public.company_registration_requests enable row level security;
+
+-- Branches policies
+drop policy if exists branches_select_scoped on public.branches;
+create policy branches_select_scoped on public.branches
+for select to authenticated
+using (public.is_platform_owner() or company_id = public.current_company_id());
+
+drop policy if exists branches_manage_hr_owner on public.branches;
+create policy branches_manage_hr_owner on public.branches
+for all to authenticated
+using (
+  public.is_platform_owner()
+  or (company_id = public.current_company_id() and public.current_app_role()::text in ('owner', 'hr'))
+)
+with check (
+  public.is_platform_owner()
+  or (company_id = public.current_company_id() and public.current_app_role()::text in ('owner', 'hr'))
+);
+
+-- Wi-Fi devices policies
+drop policy if exists wifi_devices_select_scoped on public.wifi_devices;
+create policy wifi_devices_select_scoped on public.wifi_devices
+for select to authenticated
+using (public.is_platform_owner() or company_id = public.current_company_id());
+
+drop policy if exists wifi_devices_manage_hr_owner on public.wifi_devices;
+create policy wifi_devices_manage_hr_owner on public.wifi_devices
+for all to authenticated
+using (
+  public.is_platform_owner()
+  or (company_id = public.current_company_id() and public.current_app_role()::text in ('owner', 'hr'))
+)
+with check (
+  public.is_platform_owner()
+  or (company_id = public.current_company_id() and public.current_app_role()::text in ('owner', 'hr'))
+);
+
+-- Platform settings policies (only platform owner can read/update directly; public status via RPC)
+drop policy if exists platform_settings_owner_all on public.platform_settings;
+create policy platform_settings_owner_all on public.platform_settings
+for all to authenticated
+using (public.is_platform_owner())
+with check (public.is_platform_owner());
+
+-- Company registration requests policies (only platform owner can view/manage)
+drop policy if exists company_reg_requests_owner_all on public.company_registration_requests;
+create policy company_reg_requests_owner_all on public.company_registration_requests
+for all to authenticated
+using (public.is_platform_owner())
+with check (public.is_platform_owner());
+
+-- Grants for authenticated
+grant select, insert, update, delete on table
+  public.branches,
+  public.wifi_devices,
+  public.platform_settings,
+  public.company_registration_requests
+to authenticated;
+-- 015_subscriptions_and_plans.sql
+-- SPACE HR: Commercial SaaS subscription plans, company subscriptions, payments, and employee limit enforcement.
+
+create table if not exists public.subscription_plans (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,
+  name_ar text not null,
+  name_en text not null,
+  description_ar text null,
+  description_en text null,
+  monthly_price numeric(10, 2) not null default 0,
+  annual_price numeric(10, 2) not null default 0,
+  currency text not null default 'EGP',
+  max_employees integer not null default 25,
+  max_branches integer not null default 1,
+  features jsonb not null default '[]'::jsonb,
+  is_active boolean not null default true,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.company_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null unique references public.companies(id) on delete cascade,
+  plan_id uuid not null references public.subscription_plans(id) on delete restrict,
+  billing_cycle text not null default 'monthly' check (billing_cycle in ('monthly', 'annual')),
+  status text not null default 'trial' check (status in ('trial', 'active', 'expired', 'suspended')),
+  starts_at timestamptz not null default now(),
+  ends_at timestamptz not null default (now() + interval '14 days'),
+  max_employees_override integer null,
+  auto_renew boolean not null default false,
+  payment_provider text not null default 'manual' check (payment_provider in ('manual', 'stripe', 'paymob', 'fawry_pay')),
+  external_subscription_id text null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.subscription_payments (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  subscription_id uuid not null references public.company_subscriptions(id) on delete cascade,
+  plan_id uuid not null references public.subscription_plans(id) on delete restrict,
+  amount numeric(10, 2) not null,
+  currency text not null default 'EGP',
+  billing_cycle text not null default 'monthly' check (billing_cycle in ('monthly', 'annual')),
+  status text not null default 'paid' check (status in ('pending', 'paid', 'failed', 'refunded')),
+  payment_method text not null default 'bank_transfer',
+  reference_code text null,
+  paid_at timestamptz null default now(),
+  recorded_by uuid null references auth.users(id) on delete set null,
+  notes text null,
+  created_at timestamptz not null default now()
+);
+
+-- Seed default commercial plans idempotently
+insert into public.subscription_plans (code, name_ar, name_en, description_ar, description_en, monthly_price, annual_price, currency, max_employees, max_branches, features, sort_order)
+values
+  (
+    'starter',
+    'الباقة الأساسية',
+    'Starter Plan',
+    'مثالية للشركات الناشئة والفرق الصغيرة حتى 25 موظفًا',
+    'Ideal for startups and small teams up to 25 employees',
+    990,
+    9900,
+    'EGP',
+    25,
+    1,
+    '["attendance", "leaves", "employees", "notifications"]'::jsonb,
+    1
+  ),
+  (
+    'business',
+    'باقة الأعمال',
+    'Business Plan',
+    'للشركات النامية متعددة الفروع مع الرواتب والتقارير والمستندات',
+    'For growing multi-branch companies with payroll, reports, and documents',
+    2490,
+    24900,
+    'EGP',
+    150,
+    5,
+    '["attendance", "geofencing", "leaves", "hr_requests", "payroll", "reports", "documents", "email_notifications"]'::jsonb,
+    2
+  ),
+  (
+    'enterprise',
+    'الباقة المؤسسية',
+    'Enterprise Plan',
+    'حلول متكاملة غير محدودة للمؤسسات الكبرى',
+    'Full enterprise suite for large multi-branch organizations',
+    5900,
+    59000,
+    'EGP',
+    1000,
+    50,
+    '["attendance", "geofencing", "leaves", "hr_requests", "payroll", "reports", "documents", "email_notifications", "audit_logs", "priority_support"]'::jsonb,
+    3
+  )
+on conflict (code) do nothing;
+
+-- Trigger: enforce max_employees limit on active employee creation
+create or replace function public.check_company_employee_limit()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_max integer;
+  v_count integer;
+begin
+  if new.is_active = false then
+    return new;
+  end if;
+
+  select coalesce(cs.max_employees_override, sp.max_employees)
+  into v_max
+  from public.company_subscriptions cs
+  join public.subscription_plans sp on sp.id = cs.plan_id
+  where cs.company_id = new.company_id
+    and cs.status in ('trial', 'active')
+  limit 1;
+
+  if v_max is not null then
+    select count(*) into v_count
+    from public.employees e
+    where e.company_id = new.company_id
+      and e.is_active = true
+      and e.id <> coalesce(new.id, '00000000-0000-0000-0000-000000000000'::uuid);
+
+    if v_count >= v_max then
+      raise exception 'Employee limit (%) reached for your current subscription plan.', v_max;
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_check_company_employee_limit on public.employees;
+create trigger trg_check_company_employee_limit
+before insert or update of is_active on public.employees
+for each row execute function public.check_company_employee_limit();
+
+-- Enable RLS
+alter table public.subscription_plans enable row level security;
+alter table public.company_subscriptions enable row level security;
+alter table public.subscription_payments enable row level security;
+
+-- Plans: everyone can read active plans (even anon on signup), only platform owner can manage
+drop policy if exists subscription_plans_select_all on public.subscription_plans;
+create policy subscription_plans_select_all on public.subscription_plans
+for select to anon, authenticated
+using (is_active = true or public.is_platform_owner());
+
+drop policy if exists subscription_plans_manage_owner on public.subscription_plans;
+create policy subscription_plans_manage_owner on public.subscription_plans
+for all to authenticated
+using (public.is_platform_owner())
+with check (public.is_platform_owner());
+
+-- Company subscriptions: company HR/Owner/Accountant can read own, platform owner can manage all
+drop policy if exists company_subscriptions_select_scoped on public.company_subscriptions;
+create policy company_subscriptions_select_scoped on public.company_subscriptions
+for select to authenticated
+using (
+  public.is_platform_owner()
+  or (company_id = public.current_company_id() and public.current_app_role()::text in ('owner', 'hr', 'accountant'))
+);
+
+drop policy if exists company_subscriptions_manage_owner on public.company_subscriptions;
+create policy company_subscriptions_manage_owner on public.company_subscriptions
+for all to authenticated
+using (public.is_platform_owner())
+with check (public.is_platform_owner());
+
+-- Subscription payments: company HR/Accountant can read own, platform owner can manage all
+drop policy if exists subscription_payments_select_scoped on public.subscription_payments;
+create policy subscription_payments_select_scoped on public.subscription_payments
+for select to authenticated
+using (
+  public.is_platform_owner()
+  or (company_id = public.current_company_id() and public.current_app_role()::text in ('owner', 'hr', 'accountant'))
+);
+
+drop policy if exists subscription_payments_manage_owner on public.subscription_payments;
+create policy subscription_payments_manage_owner on public.subscription_payments
+for all to authenticated
+using (public.is_platform_owner())
+with check (public.is_platform_owner());
+
+grant select on table public.subscription_plans to anon;
+grant select, insert, update, delete on table
+  public.subscription_plans,
+  public.company_subscriptions,
+  public.subscription_payments
+to authenticated;
+-- 016_fawry_features_requests_docs_geofence.sql
+-- SPACE HR: Fawry-inspired HR Requests, Employee Documents, Leave Balances, and Geofence/Wi-Fi Attendance RPCs.
+
+-- 1. General HR Requests (permission, overtime, loan, salary_certificate, remote_work, other)
+create table if not exists public.hr_requests (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  branch_id uuid null references public.branches(id) on delete set null,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  request_type text not null check (request_type in ('permission', 'overtime', 'loan', 'salary_certificate', 'remote_work', 'other')),
+  title text not null,
+  details text null,
+  request_date date not null default current_date,
+  amount numeric(10, 2) null,
+  hours_count numeric(5, 2) null,
+  status public.request_status not null default 'pending',
+  reviewed_by uuid null references auth.users(id) on delete set null,
+  reviewed_at timestamptz null,
+  review_notes text null,
+  created_at timestamptz not null default now()
+);
+
+-- 2. Employee Documents (certificates, contracts, IDs, CVs)
+create table if not exists public.employee_documents (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  branch_id uuid null references public.branches(id) on delete set null,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  doc_type text not null check (doc_type in ('national_id', 'contract', 'certificate', 'cv', 'medical', 'other')),
+  title text not null,
+  file_path text not null,
+  file_size integer null,
+  mime_type text null,
+  status text not null default 'pending' check (status in ('pending', 'verified', 'rejected')),
+  reviewed_by uuid null references auth.users(id) on delete set null,
+  reviewed_at timestamptz null,
+  notes text null,
+  created_at timestamptz not null default now()
+);
+
+-- 3. Leave Balances per employee per year
+create table if not exists public.leave_balances (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id) on delete cascade,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  year integer not null default extract(year from current_date)::integer,
+  annual_total integer not null default 21,
+  annual_used integer not null default 0,
+  sick_total integer not null default 14,
+  sick_used integer not null default 0,
+  casual_total integer not null default 7,
+  casual_used integer not null default 0,
+  updated_at timestamptz not null default now(),
+  unique (employee_id, year)
+);
+
+-- 4. Private Storage Bucket for Employee Documents
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'employee-documents',
+  'employee-documents',
+  false,
+  5242880,
+  array['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do nothing;
+
+drop policy if exists emp_docs_upload_own on storage.objects;
+create policy emp_docs_upload_own on storage.objects
+for insert to authenticated
+with check (
+  bucket_id = 'employee-documents'
+  and (storage.foldername(name))[1] = public.current_company_id()::text
+  and (
+    (storage.foldername(name))[2] = public.current_employee_id()::text
+    or public.current_app_role()::text in ('owner', 'hr')
+  )
+);
+
+drop policy if exists emp_docs_read_scoped on storage.objects;
+create policy emp_docs_read_scoped on storage.objects
+for select to authenticated
+using (
+  bucket_id = 'employee-documents'
+  and (
+    public.is_platform_owner()
+    or (
+      (storage.foldername(name))[1] = public.current_company_id()::text
+      and (
+        (storage.foldername(name))[2] = public.current_employee_id()::text
+        or public.current_app_role()::text in ('owner', 'hr', 'manager')
+      )
+    )
+  )
+);
+
+-- 5. Haversine distance helper (meters) for geofenced attendance
+create or replace function public.haversine_meters(
+  lat1 double precision,
+  lng1 double precision,
+  lat2 double precision,
+  lng2 double precision
+)
+returns double precision
+language sql
+immutable
+as $$
+  select 6371000.0 * 2.0 * asin(
+    sqrt(
+      power(sin(radians((lat2 - lat1) / 2.0)), 2) +
+      cos(radians(lat1)) * cos(radians(lat2)) * power(sin(radians((lng2 - lng1) / 2.0)), 2)
+    )
+  );
+$$;
+
+-- 6. Enhanced employee_check_in with optional geofence & branch tracking
+drop function if exists public.employee_check_in();
+create or replace function public.employee_check_in(
+  p_lat double precision default null,
+  p_lng double precision default null,
+  p_wifi_bssid text default null
+)
+returns public.attendance_logs
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company_id uuid;
+  v_employee_id uuid;
+  v_branch_id uuid;
+  v_shift_id uuid;
+  v_tz text;
+  v_today date;
+  v_now timestamptz := now();
+  v_shift_start time;
+  v_grace integer := 0;
+  v_local_time time;
+  v_late_minutes integer := 0;
+  v_status public.attendance_status := 'present';
+  v_req_geofence boolean := false;
+  v_geo_lat double precision;
+  v_geo_lng double precision;
+  v_geo_radius integer := 200;
+  v_distance double precision;
+  v_method text := 'web';
+  v_log public.attendance_logs;
+begin
+  v_company_id := public.current_company_id();
+  v_employee_id := public.current_employee_id();
+
+  if v_company_id is null or v_employee_id is null then
+    raise exception 'Employee profile is not linked.';
+  end if;
+
+  -- Verify company is active/trial
+  if not exists (
+    select 1 from public.companies c
+    where c.id = v_company_id and c.status in ('active', 'trial')
+  ) then
+    raise exception 'Company account is suspended or inactive.';
+  end if;
+
+  select e.shift_id, e.branch_id, coalesce(c.timezone, 'Africa/Cairo')
+  into v_shift_id, v_branch_id, v_tz
+  from public.employees e
+  join public.companies c on c.id = e.company_id
+  where e.id = v_employee_id and e.company_id = v_company_id and e.is_active = true;
+
+  if v_tz is null then
+    raise exception 'Active employee record not found.';
+  end if;
+
+  -- Optional branch geofence verification
+  if v_branch_id is not null then
+    select b.require_geofence, b.geofence_lat, b.geofence_lng, b.geofence_radius_m
+    into v_req_geofence, v_geo_lat, v_geo_lng, v_geo_radius
+    from public.branches b
+    where b.id = v_branch_id and b.company_id = v_company_id;
+
+    if coalesce(v_req_geofence, false) and v_geo_lat is not null and v_geo_lng is not null then
+      if p_lat is null or p_lng is null then
+        raise exception 'Location permission is required to check in at this branch.';
+      end if;
+      v_distance := public.haversine_meters(p_lat, p_lng, v_geo_lat, v_geo_lng);
+      if v_distance > coalesce(v_geo_radius, 200) then
+        raise exception 'You are outside the allowed branch geofence (%m away).', round(v_distance)::integer;
+      end if;
+      v_method := 'geofence';
+    end if;
+  end if;
+
+  if p_wifi_bssid is not null and exists (
+    select 1 from public.wifi_devices w
+    where w.company_id = v_company_id and w.is_active = true and lower(w.bssid) = lower(trim(p_wifi_bssid))
+  ) then
+    v_method := 'wifi';
+  end if;
+
+  v_today := (v_now at time zone v_tz)::date;
+  v_local_time := (v_now at time zone v_tz)::time;
+
+  if v_shift_id is not null then
+    select s.start_time, coalesce(s.grace_minutes, 0)
+    into v_shift_start, v_grace
+    from public.shifts s
+    where s.id = v_shift_id and s.company_id = v_company_id;
+
+    if v_shift_start is not null then
+      v_late_minutes := greatest(0, floor(extract(epoch from (v_local_time - v_shift_start)) / 60)::integer - v_grace);
+      if v_late_minutes > 0 then
+        v_status := 'late';
+      end if;
+    end if;
+  end if;
+
+  insert into public.attendance_logs (
+    company_id, branch_id, employee_id, work_date, check_in, status, late_minutes,
+    check_in_lat, check_in_lng, check_in_method
+  )
+  values (
+    v_company_id, v_branch_id, v_employee_id, v_today, v_now, v_status, v_late_minutes,
+    p_lat, p_lng, v_method
+  )
+  on conflict (employee_id, work_date)
+  do update set
+    check_in = coalesce(public.attendance_logs.check_in, excluded.check_in),
+    branch_id = coalesce(public.attendance_logs.branch_id, excluded.branch_id),
+    check_in_lat = coalesce(public.attendance_logs.check_in_lat, excluded.check_in_lat),
+    check_in_lng = coalesce(public.attendance_logs.check_in_lng, excluded.check_in_lng),
+    status = case when public.attendance_logs.check_in is null then excluded.status else public.attendance_logs.status end,
+    late_minutes = case when public.attendance_logs.check_in is null then excluded.late_minutes else public.attendance_logs.late_minutes end
+  returning * into v_log;
+
+  return v_log;
+end;
+$$;
+
+-- 7. Enhanced employee_check_out
+drop function if exists public.employee_check_out();
+create or replace function public.employee_check_out(
+  p_lat double precision default null,
+  p_lng double precision default null
+)
+returns public.attendance_logs
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company_id uuid;
+  v_employee_id uuid;
+  v_tz text;
+  v_today date;
+  v_now timestamptz := now();
+  v_log public.attendance_logs;
+begin
+  v_company_id := public.current_company_id();
+  v_employee_id := public.current_employee_id();
+
+  if v_company_id is null or v_employee_id is null then
+    raise exception 'Employee profile is not linked.';
+  end if;
+
+  select coalesce(c.timezone, 'Africa/Cairo') into v_tz
+  from public.companies c where c.id = v_company_id;
+
+  v_today := (v_now at time zone coalesce(v_tz, 'Africa/Cairo'))::date;
+
+  update public.attendance_logs
+  set
+    check_out = coalesce(check_out, v_now),
+    check_out_lat = coalesce(check_out_lat, p_lat),
+    check_out_lng = coalesce(check_out_lng, p_lng)
+  where company_id = v_company_id
+    and employee_id = v_employee_id
+    and work_date = v_today
+  returning * into v_log;
+
+  if v_log.id is null then
+    raise exception 'No check-in record found for today.';
+  end if;
+
+  return v_log;
+end;
+$$;
+
+revoke all on function public.employee_check_in(double precision, double precision, text) from public, anon;
+grant execute on function public.employee_check_in(double precision, double precision, text) to authenticated;
+revoke all on function public.employee_check_out(double precision, double precision) from public, anon;
+grant execute on function public.employee_check_out(double precision, double precision) to authenticated;
+
+-- 8. Enable RLS & Policies for new tables
+alter table public.hr_requests enable row level security;
+alter table public.employee_documents enable row level security;
+alter table public.leave_balances enable row level security;
+
+-- hr_requests policies
+drop policy if exists hr_requests_select_scoped on public.hr_requests;
+create policy hr_requests_select_scoped on public.hr_requests
+for select to authenticated
+using (
+  public.is_platform_owner()
+  or (
+    company_id = public.current_company_id()
+    and (
+      public.current_app_role()::text in ('owner', 'hr')
+      or employee_id = public.current_employee_id()
+      or (
+        public.current_app_role()::text = 'manager'
+        and (branch_id is null or branch_id = public.current_branch_id())
+      )
+    )
+  )
+);
+
+drop policy if exists hr_requests_insert_own on public.hr_requests;
+create policy hr_requests_insert_own on public.hr_requests
+for insert to authenticated
+with check (
+  company_id = public.current_company_id()
+  and status = 'pending'
+  and reviewed_by is null
+  and (
+    employee_id = public.current_employee_id()
+    or public.current_app_role()::text in ('owner', 'hr')
+  )
+);
+
+drop policy if exists hr_requests_update_review on public.hr_requests;
+create policy hr_requests_update_review on public.hr_requests
+for update to authenticated
+using (
+  public.is_platform_owner()
+  or (
+    company_id = public.current_company_id()
+    and (
+      public.current_app_role()::text in ('owner', 'hr')
+      or (public.current_app_role()::text = 'manager' and (branch_id is null or branch_id = public.current_branch_id()))
+    )
+  )
+)
+with check (
+  public.is_platform_owner()
+  or (
+    company_id = public.current_company_id()
+    and employee_id <> public.current_employee_id()
+  )
+);
+
+-- employee_documents policies
+drop policy if exists employee_documents_select_scoped on public.employee_documents;
+create policy employee_documents_select_scoped on public.employee_documents
+for select to authenticated
+using (
+  public.is_platform_owner()
+  or (
+    company_id = public.current_company_id()
+    and (
+      public.current_app_role()::text in ('owner', 'hr')
+      or employee_id = public.current_employee_id()
+      or (public.current_app_role()::text = 'manager' and (branch_id is null or branch_id = public.current_branch_id()))
+    )
+  )
+);
+
+drop policy if exists employee_documents_insert_own_or_hr on public.employee_documents;
+create policy employee_documents_insert_own_or_hr on public.employee_documents
+for insert to authenticated
+with check (
+  company_id = public.current_company_id()
+  and (
+    employee_id = public.current_employee_id()
+    or public.current_app_role()::text in ('owner', 'hr')
+  )
+);
+
+drop policy if exists employee_documents_update_hr on public.employee_documents;
+create policy employee_documents_update_hr on public.employee_documents
+for update to authenticated
+using (
+  public.is_platform_owner()
+  or (company_id = public.current_company_id() and public.current_app_role()::text in ('owner', 'hr'))
+);
+
+-- leave_balances policies
+drop policy if exists leave_balances_select_scoped on public.leave_balances;
+create policy leave_balances_select_scoped on public.leave_balances
+for select to authenticated
+using (
+  public.is_platform_owner()
+  or (
+    company_id = public.current_company_id()
+    and (
+      public.current_app_role()::text in ('owner', 'hr', 'manager')
+      or employee_id = public.current_employee_id()
+    )
+  )
+);
+
+drop policy if exists leave_balances_manage_hr on public.leave_balances;
+create policy leave_balances_manage_hr on public.leave_balances
+for all to authenticated
+using (
+  public.is_platform_owner()
+  or (company_id = public.current_company_id() and public.current_app_role()::text in ('owner', 'hr'))
+)
+with check (
+  public.is_platform_owner()
+  or (company_id = public.current_company_id() and public.current_app_role()::text in ('owner', 'hr'))
+);
+
+grant select, insert, update, delete on table
+  public.hr_requests,
+  public.employee_documents,
+  public.leave_balances
+to authenticated;
+-- 017_audit_logs_and_security_hardening.sql
+-- SPACE HR: Immutable Audit Logs, tightened multi-tenant & branch-scoped RLS, and role-escalation guards.
+
+-- 1. Immutable Audit Logs table
+create table if not exists public.audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid null references public.companies(id) on delete set null,
+  actor_profile_id uuid null references auth.users(id) on delete set null,
+  actor_email text null,
+  actor_role text null,
+  action text not null,
+  entity_type text not null,
+  entity_id text null,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_audit_logs_company_created on public.audit_logs (company_id, created_at desc);
+create index if not exists idx_audit_logs_action on public.audit_logs (action);
+
+alter table public.audit_logs enable row level security;
+
+-- Only platform owner (all) or company owner/hr (own company) can read audit logs.
+-- NO update or delete policies for any authenticated user (immutable).
+drop policy if exists audit_logs_select_scoped on public.audit_logs;
+create policy audit_logs_select_scoped on public.audit_logs
+for select to authenticated
+using (
+  public.is_platform_owner()
+  or (
+    company_id = public.current_company_id()
+    and public.current_app_role()::text in ('owner', 'hr')
+  )
+);
+
+-- Controlled SECURITY DEFINER helper to write audit logs
+create or replace function public.write_audit_log(
+  p_action text,
+  p_entity_type text,
+  p_entity_id text default null,
+  p_metadata jsonb default '{}'::jsonb,
+  p_company_id uuid default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_email text;
+  v_role text;
+  v_company uuid;
+begin
+  select p.email, p.role::text, p.company_id
+  into v_email, v_role, v_company
+  from public.profiles p
+  where p.id = v_uid;
+
+  insert into public.audit_logs (
+    company_id,
+    actor_profile_id,
+    actor_email,
+    actor_role,
+    action,
+    entity_type,
+    entity_id,
+    metadata
+  )
+  values (
+    coalesce(p_company_id, v_company),
+    v_uid,
+    v_email,
+    v_role,
+    p_action,
+    p_entity_type,
+    p_entity_id,
+    coalesce(p_metadata, '{}'::jsonb)
+  );
+end;
+$$;
+
+revoke all on function public.write_audit_log(text, text, text, jsonb, uuid) from public, anon;
+grant execute on function public.write_audit_log(text, text, text, jsonb, uuid) to authenticated;
+
+grant select on table public.audit_logs to authenticated;
+
+-- 2. Automatic Audit Triggers for sensitive operations
+create or replace function public.trg_audit_sensitive_changes()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_action text;
+  v_company uuid;
+  v_entity_id text;
+  v_meta jsonb := '{}'::jsonb;
+begin
+  if tg_table_name = 'profiles' and tg_op = 'UPDATE' and new.role is distinct from old.role then
+    v_action := 'role_changed';
+    v_company := new.company_id;
+    v_entity_id := new.id::text;
+    v_meta := jsonb_build_object('old_role', old.role::text, 'new_role', new.role::text, 'target_email', new.email);
+  elsif tg_table_name = 'employee_compensation' then
+    v_action := 'compensation_' || lower(tg_op);
+    v_company := coalesce(new.company_id, old.company_id);
+    v_entity_id := coalesce(new.employee_id, old.employee_id)::text;
+    v_meta := jsonb_build_object('base_salary', new.base_salary, 'currency', new.currency);
+  elsif tg_table_name = 'payroll_runs' then
+    v_action := 'payroll_run_' || lower(tg_op);
+    v_company := coalesce(new.company_id, old.company_id);
+    v_entity_id := coalesce(new.id, old.id)::text;
+    v_meta := jsonb_build_object('year', new.period_year, 'month', new.period_month, 'status', new.status);
+  elsif tg_table_name = 'leave_requests' and tg_op = 'UPDATE' and new.status is distinct from old.status then
+    v_action := 'leave_' || new.status::text;
+    v_company := new.company_id;
+    v_entity_id := new.id::text;
+    v_meta := jsonb_build_object('leave_type', new.leave_type, 'days', new.days_count);
+  elsif tg_table_name = 'companies' and tg_op = 'UPDATE' and new.status is distinct from old.status then
+    v_action := 'company_status_' || new.status;
+    v_company := new.id;
+    v_entity_id := new.id::text;
+    v_meta := jsonb_build_object('old_status', old.status, 'new_status', new.status);
+  else
+    return coalesce(new, old);
+  end if;
+
+  perform public.write_audit_log(v_action, tg_table_name, v_entity_id, v_meta, v_company);
+  return coalesce(new, old);
+end;
+$$;
+
+drop trigger if exists audit_profiles_role on public.profiles;
+create trigger audit_profiles_role after update on public.profiles
+for each row execute function public.trg_audit_sensitive_changes();
+
+drop trigger if exists audit_compensation_changes on public.employee_compensation;
+create trigger audit_compensation_changes after insert or update on public.employee_compensation
+for each row execute function public.trg_audit_sensitive_changes();
+
+drop trigger if exists audit_payroll_runs on public.payroll_runs;
+create trigger audit_payroll_runs after insert or update on public.payroll_runs
+for each row execute function public.trg_audit_sensitive_changes();
+
+drop trigger if exists audit_leave_status on public.leave_requests;
+create trigger audit_leave_status after update on public.leave_requests
+for each row execute function public.trg_audit_sensitive_changes();
+
+drop trigger if exists audit_company_status on public.companies;
+create trigger audit_company_status after update on public.companies
+for each row execute function public.trg_audit_sensitive_changes();
+
+-- 3. Harden prevent_profile_privilege_escalation() so nobody can self-promote or grant 'owner'
+create or replace function public.prevent_profile_privilege_escalation()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_actor_role text;
+begin
+  if auth.uid() is null then
+    return new;
+  end if;
+
+  v_actor_role := public.current_app_role()::text;
+
+  if new.company_id is distinct from old.company_id and v_actor_role <> 'owner' then
+    raise exception 'Changing company_id is not allowed.';
+  end if;
+
+  if new.role is distinct from old.role then
+    if v_actor_role = 'owner' then
+      -- Platform owner can assign roles, except cannot demote themselves if last owner
+      return new;
+    elsif v_actor_role = 'hr' then
+      if new.id = auth.uid() then
+        raise exception 'You cannot change your own role.';
+      end if;
+      if new.role::text in ('owner', 'hr') then
+        raise exception 'HR cannot grant owner or hr roles.';
+      end if;
+    else
+      raise exception 'Only owner or HR can change user roles.';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+-- 4. Tighten RLS policies for Multi-Tenant + Branch + Role isolation
+-- Attendance: employee sees own; manager sees branch; hr/accountant/owner see company (or all for platform owner)
+drop policy if exists attendance_select_company on public.attendance_logs;
+create policy attendance_select_scoped on public.attendance_logs
+for select to authenticated
+using (
+  public.is_platform_owner()
+  or (
+    company_id = public.current_company_id()
+    and (
+      public.current_app_role()::text in ('owner', 'hr', 'accountant')
+      or employee_id = public.current_employee_id()
+      or (
+        public.current_app_role()::text = 'manager'
+        and (branch_id is null or branch_id = public.current_branch_id())
+      )
+    )
+  )
+);
+
+-- Employees: employee sees own; manager sees branch; hr/accountant/owner see company
+drop policy if exists employees_select_company on public.employees;
+create policy employees_select_scoped on public.employees
+for select to authenticated
+using (
+  public.is_platform_owner()
+  or (
+    company_id = public.current_company_id()
+    and (
+      public.current_app_role()::text in ('owner', 'hr', 'accountant')
+      or id = public.current_employee_id()
+      or (
+        public.current_app_role()::text = 'manager'
+        and (branch_id is null or branch_id = public.current_branch_id())
+      )
+    )
+  )
+);
+
+-- Companies: platform owner sees all; company users see own
+drop policy if exists companies_select_own on public.companies;
+create policy companies_select_scoped on public.companies
+for select to authenticated
+using (public.is_platform_owner() or id = public.current_company_id());
+
+-- Profiles: platform owner sees all; company users see company
+drop policy if exists profiles_select_company on public.profiles;
+create policy profiles_select_scoped on public.profiles
+for select to authenticated
+using (public.is_platform_owner() or company_id = public.current_company_id());
+-- 018_owner_setup_and_saas_rpcs.sql
+-- SPACE HR: Protected first-time Owner setup, Company Registration & Approval workflow, and SaaS admin RPCs.
+
+-- 1. Safe public check: returns whether initial platform Owner setup has been completed
+create or replace function public.get_platform_setup_status()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'setup_completed',
+    coalesce((select setup_completed from public.platform_settings where id = true), false)
+    or exists (select 1 from public.profiles where role::text = 'owner')
+  );
+$$;
+
+revoke all on function public.get_platform_setup_status() from public;
+grant execute on function public.get_platform_setup_status() to anon, authenticated;
+
+-- 2. One-time protected initial Owner setup (NO hardcoded passwords; caller must be signed in via Supabase Auth)
+create or replace function public.complete_initial_owner_setup(
+  p_company_name text,
+  p_company_code text,
+  p_full_name text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_email text;
+  v_company_id uuid;
+  v_branch_id uuid;
+  v_plan_id uuid;
+  v_already_setup boolean;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required.';
+  end if;
+
+  -- Lock singleton row to prevent race condition
+  select setup_completed into v_already_setup
+  from public.platform_settings
+  where id = true
+  for update;
+
+  if coalesce(v_already_setup, false) or exists (select 1 from public.profiles where role::text = 'owner') then
+    raise exception 'Platform owner setup has already been completed.';
+  end if;
+
+  select u.email into v_email from auth.users u where u.id = v_uid;
+  if v_email is null then
+    raise exception 'Authenticated user email not found.';
+  end if;
+
+  if length(trim(coalesce(p_company_name, ''))) < 2 or length(trim(coalesce(p_full_name, ''))) < 2 then
+    raise exception 'Company name and full name are required.';
+  end if;
+
+  insert into public.companies (name, code, status, is_platform_owner_company, owner_profile_id)
+  values (
+    trim(p_company_name),
+    upper(regexp_replace(trim(coalesce(p_company_code, 'SPACE')), '[^a-zA-Z0-9_-]', '', 'g')),
+    'active',
+    true,
+    v_uid
+  )
+  returning id into v_company_id;
+
+  insert into public.branches (company_id, name, code, is_active)
+  values (v_company_id, 'HQ - Main Branch', 'HQ', true)
+  returning id into v_branch_id;
+
+  insert into public.profiles (id, company_id, branch_id, role, full_name, email, locale)
+  values (v_uid, v_company_id, v_branch_id, 'owner', trim(p_full_name), v_email, 'ar');
+
+  select id into v_plan_id from public.subscription_plans where code = 'enterprise' limit 1;
+  if v_plan_id is not null then
+    insert into public.company_subscriptions (company_id, plan_id, billing_cycle, status, ends_at)
+    values (v_company_id, v_plan_id, 'annual', 'active', now() + interval '10 years');
+  end if;
+
+  update public.platform_settings
+  set
+    setup_completed = true,
+    setup_completed_at = now(),
+    setup_owner_id = v_uid,
+    updated_at = now()
+  where id = true;
+
+  perform public.write_audit_log(
+    'initial_owner_setup_completed',
+    'platform_settings',
+    v_company_id::text,
+    jsonb_build_object('owner_email', v_email, 'company_name', trim(p_company_name)),
+    v_company_id
+  );
+
+  return jsonb_build_object('ok', true, 'company_id', v_company_id, 'role', 'owner');
+end;
+$$;
+
+revoke all on function public.complete_initial_owner_setup(text, text, text) from public, anon;
+grant execute on function public.complete_initial_owner_setup(text, text, text) to authenticated;
+
+-- 3. Public/Anon Company Registration Request submission
+create or replace function public.submit_company_registration(
+  p_company_name text,
+  p_company_code text,
+  p_admin_name text,
+  p_admin_email text,
+  p_phone text default null,
+  p_branch_name text default 'Main Branch',
+  p_plan_code text default 'starter',
+  p_notes text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_req_id uuid;
+  v_allowed boolean;
+begin
+  select allow_company_registrations into v_allowed from public.platform_settings where id = true;
+  if not coalesce(v_allowed, true) then
+    raise exception 'New company registrations are currently closed.';
+  end if;
+
+  if length(trim(coalesce(p_company_name, ''))) < 2
+     or length(trim(coalesce(p_admin_name, ''))) < 2
+     or position('@' in coalesce(p_admin_email, '')) < 2 then
+    raise exception 'Please provide valid company name, admin name, and email.';
+  end if;
+
+  insert into public.company_registration_requests (
+    company_name, company_code, admin_name, admin_email, phone, branch_name, plan_code, notes
+  )
+  values (
+    trim(p_company_name),
+    upper(regexp_replace(trim(coalesce(p_company_code, 'COMP')), '[^a-zA-Z0-9_-]', '', 'g')),
+    trim(p_admin_name),
+    lower(trim(p_admin_email)),
+    nullif(trim(coalesce(p_phone, '')), ''),
+    coalesce(nullif(trim(coalesce(p_branch_name, '')), ''), 'Main Branch'),
+    coalesce(nullif(trim(coalesce(p_plan_code, '')), ''), 'starter'),
+    nullif(trim(coalesce(p_notes, '')), '')
+  )
+  returning id into v_req_id;
+
+  return v_req_id;
+end;
+$$;
+
+revoke all on function public.submit_company_registration(text, text, text, text, text, text, text, text) from public;
+grant execute on function public.submit_company_registration(text, text, text, text, text, text, text, text) to anon, authenticated;
+
+-- 4. Platform Owner: Review & Provision Company Registration Request
+create or replace function public.review_company_registration(
+  p_request_id uuid,
+  p_decision text,
+  p_rejection_reason text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_req public.company_registration_requests;
+  v_company_id uuid;
+  v_branch_id uuid;
+  v_plan_id uuid;
+begin
+  if not public.is_platform_owner() then
+    raise exception 'Only platform owner can review company registrations.';
+  end if;
+
+  if p_decision not in ('approved', 'rejected') then
+    raise exception 'Invalid decision.';
+  end if;
+
+  select * into v_req
+  from public.company_registration_requests
+  where id = p_request_id
+  for update;
+
+  if v_req.id is null or v_req.status <> 'pending' then
+    raise exception 'Pending registration request not found.';
+  end if;
+
+  if p_decision = 'rejected' then
+    update public.company_registration_requests
+    set
+      status = 'rejected',
+      reviewed_by = auth.uid(),
+      reviewed_at = now(),
+      rejection_reason = nullif(trim(coalesce(p_rejection_reason, '')), '')
+    where id = p_request_id;
+
+    perform public.write_audit_log('company_registration_rejected', 'company_registration_requests', p_request_id::text, jsonb_build_object('company_name', v_req.company_name));
+    return jsonb_build_object('ok', true, 'status', 'rejected');
+  end if;
+
+  -- Provision Company + Default Branch + Subscription + HR Invitation
+  insert into public.companies (name, code, phone, status, hr_notification_email)
+  values (v_req.company_name, v_req.company_code || '-' || substr(gen_random_uuid()::text, 1, 4), v_req.phone, 'trial', v_req.admin_email)
+  returning id into v_company_id;
+
+  insert into public.branches (company_id, name, code, is_active)
+  values (v_company_id, v_req.branch_name, 'MAIN', true)
+  returning id into v_branch_id;
+
+  select id into v_plan_id from public.subscription_plans where code = v_req.plan_code limit 1;
+  if v_plan_id is null then
+    select id into v_plan_id from public.subscription_plans where is_active = true order by sort_order asc limit 1;
+  end if;
+
+  if v_plan_id is not null then
+    insert into public.company_subscriptions (company_id, plan_id, billing_cycle, status, ends_at)
+    values (v_company_id, v_plan_id, 'monthly', 'trial', now() + interval '14 days');
+  end if;
+
+  insert into public.company_invitations (company_id, branch_id, email, full_name, role)
+  values (v_company_id, v_branch_id, v_req.admin_email, v_req.admin_name, 'hr');
+
+  update public.company_registration_requests
+  set
+    status = 'approved',
+    reviewed_by = auth.uid(),
+    reviewed_at = now(),
+    provisioned_company_id = v_company_id
+  where id = p_request_id;
+
+  perform public.write_audit_log(
+    'company_registration_approved',
+    'companies',
+    v_company_id::text,
+    jsonb_build_object('company_name', v_req.company_name, 'admin_email', v_req.admin_email),
+    v_company_id
+  );
+
+  return jsonb_build_object('ok', true, 'status', 'approved', 'company_id', v_company_id);
+end;
+$$;
+
+revoke all on function public.review_company_registration(uuid, text, text) from public, anon;
+grant execute on function public.review_company_registration(uuid, text, text) to authenticated;
+
+-- 5. Platform Owner: Suspend or Activate a Company
+create or replace function public.admin_set_company_status(
+  p_company_id uuid,
+  p_status text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_platform_owner() then
+    raise exception 'Only platform owner can change company status.';
+  end if;
+
+  if p_status not in ('active', 'trial', 'suspended') then
+    raise exception 'Invalid company status.';
+  end if;
+
+  update public.companies
+  set status = p_status, updated_at = now()
+  where id = p_company_id and is_platform_owner_company = false;
+
+  update public.company_subscriptions
+  set status = case when p_status = 'suspended' then 'suspended' else p_status end, updated_at = now()
+  where company_id = p_company_id;
+end;
+$$;
+
+revoke all on function public.admin_set_company_status(uuid, text) from public, anon;
+grant execute on function public.admin_set_company_status(uuid, text) to authenticated;

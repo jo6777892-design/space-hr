@@ -1,0 +1,24 @@
+HR3 - Single Company Security Patch
+====================================
+
+Files included in this patch:
+
+1. [NEW] 002_single_company_security.sql
+   - Drops open direct-insert RLS policies (companies_insert_onboarding, profiles_insert_self).
+   - Creates company_invitations table with HR-only RLS policy (invitations_manage_hr).
+   - Adds SQL-only bootstrap_first_hr(...) function (revoked from public, anon, authenticated)
+     to create the single company and first HR account administratively via Supabase SQL Editor.
+   - Adds claim_my_invitation() RPC (authenticated only) to link HR-invited users on first sign-in
+     with their HR-assigned role (employee, manager, or accountant).
+
+2. [MODIFIED] AuthPage.tsx
+   - Removed public company/HR registration form; login-only screen.
+   - Added "Account Not Provisioned" notice for authenticated users without an HR invitation.
+   - Improved error extraction to display actual Supabase error messages instead of generic fallback.
+
+3. [MODIFIED] AuthContext.tsx
+   - Added automatic claim_my_invitation() RPC check on sign-in when profile does not exist yet.
+
+4. [MODIFIED] EmployeesPage.tsx
+   - Added HR-only "Authorize User" (company_invitations) form to pre-authorize employee, manager,
+     or accountant accounts without modifying existing tables or functions.

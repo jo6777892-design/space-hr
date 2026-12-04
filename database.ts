@@ -1,0 +1,296 @@
+export type AppRole = 'owner' | 'hr' | 'accountant' | 'manager' | 'employee';
+export type AttendanceStatus = 'present' | 'late' | 'absent' | 'missing_punch' | 'leave';
+export type RequestStatus = 'pending' | 'approved' | 'rejected';
+export type AdjustmentType = 'bonus' | 'penalty' | 'deduction';
+export type PayrollStatus = 'draft' | 'approved' | 'paid';
+export type CompanyStatus = 'active' | 'trial' | 'suspended' | 'pending';
+export type SubscriptionStatus = 'trial' | 'active' | 'expired' | 'suspended';
+export type BillingCycle = 'monthly' | 'annual';
+export type HrRequestType =
+  | 'permission'
+  | 'overtime'
+  | 'loan'
+  | 'salary_certificate'
+  | 'remote_work'
+  | 'other';
+
+export interface Company {
+  id: string;
+  name: string;
+  code: string;
+  timezone: string;
+  hr_notification_email: string | null;
+  status?: CompanyStatus;
+  is_platform_owner_company?: boolean;
+  owner_profile_id?: string | null;
+  logo_url?: string | null;
+  phone?: string | null;
+  country?: string | null;
+  created_at: string;
+}
+
+export interface Branch {
+  id: string;
+  company_id: string;
+  name: string;
+  code: string;
+  address: string | null;
+  phone: string | null;
+  geofence_lat: number | null;
+  geofence_lng: number | null;
+  geofence_radius_m: number;
+  require_geofence: boolean;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface WifiDevice {
+  id: string;
+  company_id: string;
+  branch_id: string | null;
+  name: string;
+  bssid: string;
+  location_label: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface Profile {
+  id: string;
+  company_id: string;
+  branch_id?: string | null;
+  role: AppRole;
+  full_name: string;
+  email: string;
+  locale: 'ar' | 'en';
+  created_at: string;
+}
+
+export interface Department {
+  id: string;
+  company_id: string;
+  branch_id?: string | null;
+  name: string;
+  manager_profile_id: string | null;
+  created_at: string;
+}
+
+export interface Shift {
+  id: string;
+  company_id: string;
+  name: string;
+  start_time: string;
+  end_time: string;
+  grace_minutes: number;
+  created_at: string;
+}
+
+export interface Employee {
+  id: string;
+  company_id: string;
+  branch_id?: string | null;
+  profile_id: string | null;
+  department_id: string | null;
+  shift_id: string | null;
+  employee_code: string;
+  full_name: string;
+  job_title: string;
+  phone: string | null;
+  hire_date: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface EmployeeCompensation {
+  id: string;
+  company_id: string;
+  employee_id: string;
+  base_salary: number;
+  currency: string;
+  effective_date: string;
+  updated_at: string;
+}
+
+export interface AttendanceLog {
+  id: string;
+  company_id: string;
+  branch_id?: string | null;
+  employee_id: string;
+  work_date: string;
+  check_in: string | null;
+  check_out: string | null;
+  status: AttendanceStatus;
+  late_minutes: number;
+  notes: string | null;
+  check_in_method?: string;
+  created_at: string;
+}
+
+export interface LeaveRequest {
+  id: string;
+  company_id: string;
+  employee_id: string;
+  leave_type: string;
+  start_date: string;
+  end_date: string;
+  days_count: number;
+  reason: string | null;
+  medical_certificate_path: string | null;
+  status: RequestStatus;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
+export interface HrRequest {
+  id: string;
+  company_id: string;
+  branch_id: string | null;
+  employee_id: string;
+  request_type: HrRequestType;
+  title: string;
+  details: string | null;
+  request_date: string;
+  amount: number | null;
+  hours_count: number | null;
+  status: RequestStatus;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  created_at: string;
+}
+
+export interface EmployeeDocument {
+  id: string;
+  company_id: string;
+  branch_id: string | null;
+  employee_id: string;
+  doc_type: 'national_id' | 'contract' | 'certificate' | 'cv' | 'medical' | 'other';
+  title: string;
+  file_path: string;
+  file_size: number | null;
+  mime_type: string | null;
+  status: 'pending' | 'verified' | 'rejected';
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface LeaveBalance {
+  id: string;
+  company_id: string;
+  employee_id: string;
+  year: number;
+  annual_total: number;
+  annual_used: number;
+  sick_total: number;
+  sick_used: number;
+  casual_total: number;
+  casual_used: number;
+}
+
+export interface PayrollAdjustment {
+  id: string;
+  company_id: string;
+  employee_id: string;
+  adjustment_type: AdjustmentType;
+  amount: number;
+  reason: string;
+  effective_date: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface PayrollRun {
+  id: string;
+  company_id: string;
+  period_year: number;
+  period_month: number;
+  status: PayrollStatus;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface PayrollItem {
+  id: string;
+  company_id: string;
+  payroll_run_id: string;
+  employee_id: string;
+  base_salary: number;
+  total_bonuses: number;
+  total_penalties: number;
+  total_deductions: number;
+  net_salary: number;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  company_id: string;
+  recipient_profile_id: string;
+  title: string;
+  body: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface SubscriptionPlan {
+  id: string;
+  code: string;
+  name_ar: string;
+  name_en: string;
+  description_ar: string | null;
+  description_en: string | null;
+  monthly_price: number;
+  annual_price: number;
+  currency: string;
+  max_employees: number;
+  max_branches: number;
+  features: string[];
+  is_active: boolean;
+  sort_order: number;
+}
+
+export interface CompanySubscription {
+  id: string;
+  company_id: string;
+  plan_id: string;
+  billing_cycle: BillingCycle;
+  status: SubscriptionStatus;
+  starts_at: string;
+  ends_at: string;
+  max_employees_override: number | null;
+  auto_renew: boolean;
+  payment_provider: string;
+  subscription_plans?: SubscriptionPlan;
+}
+
+export interface CompanyRegistrationRequest {
+  id: string;
+  company_name: string;
+  company_code: string;
+  admin_name: string;
+  admin_email: string;
+  phone: string | null;
+  branch_name: string;
+  plan_code: string;
+  notes: string | null;
+  status: RequestStatus;
+  rejection_reason: string | null;
+  created_at: string;
+}
+
+export interface AuditLog {
+  id: string;
+  company_id: string | null;
+  actor_profile_id: string | null;
+  actor_email: string | null;
+  actor_role: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}

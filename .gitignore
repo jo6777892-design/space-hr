@@ -1,0 +1,23 @@
+# Dependencies & Build
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Environment Secrets (NEVER commit .env)
+.env
+.env.*
+!.env.example
+
+# Logs & OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Capacitor native build artifacts (if generated locally)
+android/app/build/
+ios/App/Pods/
+
+# Local editor/agent config
+.claude/

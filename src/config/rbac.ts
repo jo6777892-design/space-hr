@@ -1,0 +1,75 @@
+import { AppRole } from '../../database';
+
+export type PageKey =
+  | 'dashboard'
+  | 'platform'
+  | 'employees'
+  | 'attendance'
+  | 'leaves'
+  | 'payroll'
+  | 'reports'
+  | 'subscription'
+  | 'notifications'
+  | 'settings';
+
+export const ROLE_ALLOWED_PAGES: Record<AppRole, PageKey[]> = {
+  owner: [
+    'dashboard',
+    'platform',
+    'employees',
+    'attendance',
+    'leaves',
+    'payroll',
+    'reports',
+    'subscription',
+    'notifications',
+    'settings',
+  ],
+  hr: [
+    'dashboard',
+    'employees',
+    'attendance',
+    'leaves',
+    'payroll',
+    'reports',
+    'subscription',
+    'notifications',
+    'settings',
+  ],
+  accountant: [
+    'dashboard',
+    'attendance',
+    'payroll',
+    'reports',
+    'subscription',
+    'notifications',
+    'settings',
+  ],
+  manager: [
+    'dashboard',
+    'employees',
+    'attendance',
+    'leaves',
+    'reports',
+    'notifications',
+    'settings',
+  ],
+  employee: [
+    'dashboard',
+    'attendance',
+    'leaves',
+    'payroll',
+    'notifications',
+    'settings',
+  ],
+};
+
+export function canAccessPage(role: AppRole | undefined | null, page: PageKey): boolean {
+  if (!role) return false;
+  return ROLE_ALLOWED_PAGES[role]?.includes(page) ?? false;
+}
+
+export function getDefaultPageForRole(role: AppRole | undefined | null): PageKey {
+  if (role === 'owner') return 'platform';
+  return 'dashboard';
+}
