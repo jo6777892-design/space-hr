@@ -4,7 +4,8 @@ name: Daily database backup
 # and store it privately. This repository is PUBLIC, so nothing is ever stored unencrypted.
 #
 # Repository secrets:
-#   SUPABASE_DB_URL     (required) Supabase > Connect > "Session pooler" connection string (with the DB password)
+#   SUPABASE_DB_PASSWORD (required) the database password (Supabase > Project Settings > Database)
+#                        — or SUPABASE_DB_URL with a full "Session pooler" connection string instead
 #   BACKUP_PASSPHRASE   (required) a long passphrase; keep a copy offline — without it a backup cannot be opened
 #   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET  (optional) Cloudflare R2; keeps 30 days
 # Without R2 the encrypted file is kept as a workflow artifact for 30 days.
@@ -27,12 +28,14 @@ jobs:
   backup:
     runs-on: ubuntu-latest
     env:
-      HAS_DB: ${{ secrets.SUPABASE_DB_URL != '' && secrets.BACKUP_PASSPHRASE != '' }}
+      HAS_DB: ${{ (secrets.SUPABASE_DB_URL != '' || secrets.SUPABASE_DB_PASSWORD != '') && secrets.BACKUP_PASSPHRASE != '' }}
+      PROJECT_REF: karltybhherwonblgfyn
+      PROJECT_REGION: eu-west-1
       HAS_R2: ${{ secrets.R2_ACCESS_KEY_ID != '' && secrets.R2_SECRET_ACCESS_KEY != '' && secrets.R2_BUCKET != '' && secrets.R2_ACCOUNT_ID != '' }}
     steps:
       - name: Skip when not configured
         if: env.HAS_DB != 'true'
-        run: echo "::warning::SUPABASE_DB_URL or BACKUP_PASSPHRASE is not set; no backup was taken."
+        run: echo "::warning::SUPABASE_DB_PASSWORD (or SUPABASE_DB_URL) or BACKUP_PASSPHRASE is not set; no backup was taken."
 
       - name: Install PostgreSQL 17 client
         if: env.HAS_DB == 'true'
@@ -47,11 +50,25 @@ jobs:
       - name: Dump and encrypt
         if: env.HAS_DB == 'true'
         env:
-          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DB_URL_SECRET: ${{ secrets.SUPABASE_DB_URL }}
+          DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
           umask 077
+          PSQL=/usr/lib/postgresql/17/bin/psql
+          if [ -n "$DB_URL_SECRET" ]; then
+            DB_URL="$DB_URL_SECRET"
+          else
+            # Build the Session pooler URL from the password (the pooler host is aws-0 or aws-1 for the region).
+            ENC=$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["DB_PASSWORD"], safe=""))')
+            DB_URL=""
+            for H in aws-0 aws-1; do
+              CANDIDATE="postgresql://postgres.$PROJECT_REF:$ENC@$H-$PROJECT_REGION.pooler.supabase.com:5432/postgres?sslmode=require"
+              if $PSQL "$CANDIDATE" -tAc 'select 1' >/dev/null 2>&1; then DB_URL="$CANDIDATE"; echo "Connected through $H pooler"; break; fi
+            done
+            if [ -z "$DB_URL" ]; then echo "::error::Could not connect to the database. Check SUPABASE_DB_PASSWORD."; exit 1; fi
+          fi
           STAMP=$(date -u +%Y-%m-%dT%H%MZ)
           echo "STAMP=$STAMP" >> "$GITHUB_ENV"
           # App data, user accounts and file metadata. Custom format = compressed, restorable table by table.
