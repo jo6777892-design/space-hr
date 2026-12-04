@@ -11,6 +11,7 @@ import { ReportsPage } from './ReportsPage';
 import { NotificationsPage } from './NotificationsPage';
 import { SchedulesPage } from './SchedulesPage';
 import { InventoryPage } from './InventoryPage';
+import { ViolationsPage } from './ViolationsPage';
 import { SetPasswordPage } from './SetPasswordPage';
 import { PlatformOwnerPage } from './src/pages/PlatformOwnerPage';
 import { CompanySubscriptionPage } from './src/pages/CompanySubscriptionPage';
@@ -76,6 +77,7 @@ function AppShell() {
       {safePage === 'employees' && <EmployeesPage />}
       {safePage === 'attendance' && <AttendancePage />}
       {safePage === 'schedules' && <SchedulesPage />}
+      {safePage === 'violations' && <ViolationsPage />}
       {safePage === 'leaves' && <LeavesPage />}
       {safePage === 'payroll' && <PayrollPage />}
       {safePage === 'reports' && <ReportsPage />}

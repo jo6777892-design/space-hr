@@ -1,30 +1,46 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Calculator, CheckCircle2, Download, Save } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
+import { exportToExcelCsv } from './exportCsv';
 import {
   AdjustmentType,
   Employee,
+  EmployeeCompensation,
   PayrollAdjustment,
+  PayrollCalcRow,
   PayrollItem,
   PayrollRun,
+  PayrollStatus,
 } from './database';
+
+const card = 'bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700';
+const input = 'px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 bg-white dark:bg-charcoal-800 text-sm';
 
 export function PayrollPage() {
   const { profile, company, t, locale } = useAuth();
-  const canManage = (profile?.role === 'owner' || profile?.role === 'hr') || profile?.role === 'accountant';
+  const ar = locale === 'ar';
+  const canManage = profile?.role === 'hr' || profile?.role === 'accountant';
 
-  const formatMoney = (value: number) =>
-    new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-EG', {
-      style: 'currency',
-      currency: 'EGP',
-      maximumFractionDigits: 2,
-    }).format(Number(value || 0));
+  const money = (value: number | null | undefined) =>
+    new Intl.NumberFormat(ar ? 'ar-EG' : 'en-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 2 }).format(
+      Number(value || 0)
+    );
+  const num = (value: number | null | undefined) =>
+    new Intl.NumberFormat(ar ? 'ar-EG' : 'en-EG', { maximumFractionDigits: 2 }).format(Number(value || 0));
+
+  const now = new Date();
+  const [period, setPeriod] = useState({ year: now.getFullYear(), month: now.getMonth() + 1 });
+  const [calc, setCalc] = useState<PayrollCalcRow[]>([]);
+  const [calcLoading, setCalcLoading] = useState(false);
+  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [salaries, setSalaries] = useState<Record<string, EmployeeCompensation>>({});
+  const [salaryDraft, setSalaryDraft] = useState<Record<string, string>>({});
   const [adjustments, setAdjustments] = useState<PayrollAdjustment[]>([]);
   const [runs, setRuns] = useState<PayrollRun[]>([]);
   const [items, setItems] = useState<PayrollItem[]>([]);
-
   const [adjForm, setAdjForm] = useState({
     employee_id: '',
     adjustment_type: 'bonus' as AdjustmentType,
@@ -32,43 +48,95 @@ export function PayrollPage() {
     reason: '',
   });
 
-  const [runForm, setRunForm] = useState({
-    period_year: new Date().getFullYear(),
-    period_month: new Date().getMonth() + 1,
-  });
-
-  const [itemForm, setItemForm] = useState({
-    payroll_run_id: '',
-    employee_id: '',
-    base_salary: 0,
-    total_bonuses: 0,
-    total_penalties: 0,
-    total_deductions: 0,
-    net_salary: 0,
-  });
+  const currentRun = runs.find((r) => r.period_year === period.year && r.period_month === period.month) || null;
+  const runItems = useMemo(() => items.filter((i) => i.payroll_run_id === currentRun?.id), [items, currentRun]);
+  const nameOf = (id: string) => employees.find((e) => e.id === id)?.full_name || calc.find((c) => c.employee_id === id)?.full_name || '—';
 
   const loadData = async () => {
-    const [{ data: emps }, { data: adjs }, { data: runRows }, { data: itemRows }] =
-      await Promise.all([
-        supabase.from('employees').select('*'),
-        supabase.from('payroll_adjustments').select('*').order('effective_date', { ascending: false }),
-        supabase.from('payroll_runs').select('*').order('period_year', { ascending: false }),
-        supabase.from('payroll_items').select('*').order('created_at', { ascending: false }),
-      ]);
+    const [{ data: emps }, { data: comp }, { data: adjs }, { data: runRows }, { data: itemRows }] = await Promise.all([
+      supabase.from('employees').select('*').order('full_name'),
+      supabase.from('employee_compensation').select('*'),
+      supabase.from('payroll_adjustments').select('*').order('effective_date', { ascending: false }),
+      supabase.from('payroll_runs').select('*').order('period_year', { ascending: false }).order('period_month', { ascending: false }),
+      supabase.from('payroll_items').select('*').order('created_at', { ascending: false }),
+    ]);
     setEmployees((emps as Employee[]) || []);
+    const map: Record<string, EmployeeCompensation> = {};
+    ((comp as EmployeeCompensation[]) || []).forEach((c) => (map[c.employee_id] = c));
+    setSalaries(map);
     setAdjustments((adjs as PayrollAdjustment[]) || []);
     setRuns((runRows as PayrollRun[]) || []);
     setItems((itemRows as PayrollItem[]) || []);
+  };
+
+  const calculate = async () => {
+    setCalcLoading(true);
+    setMessage(null);
+    const { data, error } = await supabase.rpc('calculate_payroll', { p_year: period.year, p_month: period.month });
+    setCalcLoading(false);
+    if (error) {
+      setMessage({ kind: 'error', text: error.message });
+      setCalc([]);
+      return;
+    }
+    setCalc((data as PayrollCalcRow[]) || []);
   };
 
   useEffect(() => {
     loadData();
   }, []);
 
+  useEffect(() => {
+    calculate();
+  }, [period.year, period.month]);
+
+  const saveRun = async () => {
+    setMessage(null);
+    const { error } = await supabase.rpc('generate_payroll_run', { p_year: period.year, p_month: period.month });
+    if (error) {
+      setMessage({ kind: 'error', text: error.message });
+      return;
+    }
+    setMessage({ kind: 'ok', text: ar ? 'تم حفظ مسير الرواتب كمسودة.' : 'Payroll run saved as draft.' });
+    await loadData();
+  };
+
+  const setRunStatus = async (status: PayrollStatus) => {
+    if (!currentRun) return;
+    const confirmText = ar
+      ? status === 'approved'
+        ? 'اعتماد المسير؟ لن يمكن إعادة احتسابه بعد الاعتماد.'
+        : 'تأكيد صرف الرواتب لهذا الشهر؟'
+      : status === 'approved'
+      ? 'Approve this run? It can no longer be recalculated.'
+      : 'Mark this run as paid?';
+    if (!window.confirm(confirmText)) return;
+    const { error } = await supabase.from('payroll_runs').update({ status }).eq('id', currentRun.id);
+    if (error) setMessage({ kind: 'error', text: error.message });
+    await loadData();
+  };
+
+  const saveSalary = async (employeeId: string) => {
+    const value = salaryDraft[employeeId];
+    if (value === undefined || value === '') return;
+    const { error } = await supabase.rpc('set_employee_salary', { p_employee: employeeId, p_base_salary: Number(value) });
+    if (error) {
+      setMessage({ kind: 'error', text: error.message });
+      return;
+    }
+    setSalaryDraft((d) => {
+      const next = { ...d };
+      delete next[employeeId];
+      return next;
+    });
+    await loadData();
+    await calculate();
+  };
+
   const addAdjustment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!company || !profile || !adjForm.employee_id) return;
-    await supabase.from('payroll_adjustments').insert({
+    const { error } = await supabase.from('payroll_adjustments').insert({
       company_id: company.id,
       employee_id: adjForm.employee_id,
       adjustment_type: adjForm.adjustment_type,
@@ -76,300 +144,396 @@ export function PayrollPage() {
       reason: adjForm.reason.trim(),
       created_by: profile.id,
     });
+    if (error) {
+      setMessage({ kind: 'error', text: error.message });
+      return;
+    }
     setAdjForm({ ...adjForm, amount: 0, reason: '' });
-    loadData();
+    await loadData();
+    await calculate();
   };
 
-  const createRun = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!company || !profile) return;
-    await supabase.from('payroll_runs').insert({
-      company_id: company.id,
-      period_year: Number(runForm.period_year),
-      period_month: Number(runForm.period_month),
-      created_by: profile.id,
-    });
-    loadData();
-  };
-
-  const addPayrollItem = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!company || !itemForm.payroll_run_id || !itemForm.employee_id) return;
-    await supabase.from('payroll_items').upsert(
-      {
-        company_id: company.id,
-        payroll_run_id: itemForm.payroll_run_id,
-        employee_id: itemForm.employee_id,
-        base_salary: Number(itemForm.base_salary),
-        total_bonuses: Number(itemForm.total_bonuses),
-        total_penalties: Number(itemForm.total_penalties),
-        total_deductions: Number(itemForm.total_deductions),
-        net_salary: Number(itemForm.net_salary),
-      },
-      { onConflict: 'payroll_run_id,employee_id' }
+  const exportCalc = () => {
+    exportToExcelCsv(
+      `payroll-${period.year}-${String(period.month).padStart(2, '0')}`,
+      [
+        ar ? 'الكود' : 'Code',
+        ar ? 'الموظف' : 'Employee',
+        ar ? 'الأساسي' : 'Base',
+        ar ? 'أيام العمل' : 'Working days',
+        ar ? 'أجر اليوم' : 'Daily rate',
+        ar ? 'ساعات مطلوبة' : 'Scheduled h',
+        ar ? 'ساعات فعلية' : 'Worked h',
+        ar ? 'خصم نقص الساعات' : 'Short-hours deduction',
+        ar ? 'أيام غياب X' : 'Absences X',
+        ar ? 'خصم الغياب' : 'Absence deduction',
+        ar ? 'إنذارات' : 'Warnings',
+        ar ? 'خصم المخالفات (أيام)' : 'Violation days',
+        ar ? 'خصم المخالفات' : 'Violation deduction',
+        ar ? 'مكافآت' : 'Bonuses',
+        ar ? 'جزاءات' : 'Penalties',
+        ar ? 'استقطاعات يدوية' : 'Manual deductions',
+        ar ? 'إجمالي الخصومات' : 'Total deductions',
+        ar ? 'الصافي' : 'Net',
+      ],
+      calc.map((r) => [
+        r.employee_code, r.full_name, r.base_salary, r.working_days, r.daily_rate, r.scheduled_hours, r.worked_hours,
+        r.short_hours_deduction, r.absence_days, r.absence_deduction, r.warnings_count, r.violation_deduction_days,
+        r.violation_deduction, r.bonuses, r.penalties, r.manual_deductions, r.total_deductions, r.net_salary,
+      ])
     );
-    loadData();
   };
 
   if (profile?.role === 'manager') {
     return (
-      <div className="bg-white p-6 rounded-2xl border border-silver-200 dark:border-charcoal-700 text-sm text-silver-500 dark:text-silver-300">
-        {locale === 'ar'
-          ? 'بيانات الرواتب مقيدة لحماية خصوصية الموظفين.'
-          : 'Payroll records are restricted for salary privacy.'}
+      <div className={`${card} p-6 text-sm text-silver-500 dark:text-silver-300`}>
+        {ar ? 'بيانات الرواتب مقيدة لحماية خصوصية الموظفين.' : 'Payroll records are restricted for salary privacy.'}
       </div>
     );
   }
 
+  const periodPicker = (
+    <div className="flex flex-wrap items-end gap-2">
+      <div>
+        <label className="block text-xs text-silver-500 mb-1">{ar ? 'الشهر' : 'Month'}</label>
+        <input
+          type="month"
+          value={`${period.year}-${String(period.month).padStart(2, '0')}`}
+          onChange={(e) => {
+            const [y, m] = e.target.value.split('-').map(Number);
+            if (y && m) setPeriod({ year: y, month: m });
+          }}
+          className={input}
+        />
+      </div>
+      <button
+        type="button"
+        onClick={calculate}
+        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm"
+      >
+        <Calculator className="w-4 h-4" /> {ar ? 'إعادة الاحتساب' : 'Recalculate'}
+      </button>
+    </div>
+  );
+
+  const banner = message && (
+    <p
+      role="status"
+      className={`text-sm px-3 py-2 rounded-lg ${
+        message.kind === 'ok'
+          ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+          : 'bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
+      }`}
+    >
+      {message.text}
+    </p>
+  );
+
+  // ------------------------------------------------------------ employee: own payslip
+  if (!canManage) {
+    const me = calc[0];
+    const line = (label: string, value: React.ReactNode, tone = '') => (
+      <div className="flex items-center justify-between py-2 border-b border-silver-100 dark:border-charcoal-800 text-sm">
+        <span className="text-silver-600 dark:text-silver-300">{label}</span>
+        <span className={`font-semibold ${tone}`}>{value}</span>
+      </div>
+    );
+    return (
+      <div className="space-y-4">
+        <div className={`${card} p-4 flex flex-wrap items-end justify-between gap-3`}>
+          <div>
+            <h3 className="font-bold">{ar ? 'كشف راتبي' : 'My payslip'}</h3>
+            <p className="text-xs text-silver-500 mt-1">
+              {ar
+                ? 'تقدير محدّث تلقائياً حسب الحضور والجدول حتى اليوم. القيمة النهائية بعد اعتماد المحاسب.'
+                : 'Live estimate from attendance and schedule so far. Final after the accountant approves.'}
+            </p>
+          </div>
+          {periodPicker}
+        </div>
+        {banner}
+        {calcLoading ? (
+          <p className="text-sm text-silver-500">{t.common.loading}</p>
+        ) : !me ? (
+          <div className={`${card} p-6 text-sm text-silver-500`}>{t.common.noData}</div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className={`${card} p-4`}>
+              <h4 className="font-semibold mb-2">{ar ? 'الاستحقاق' : 'Earnings'}</h4>
+              {line(ar ? 'الراتب الأساسي' : 'Base salary', money(me.base_salary))}
+              {line(ar ? 'أيام العمل في الشهر (حسب الجدول)' : 'Scheduled working days', num(me.working_days))}
+              {line(ar ? 'أجر اليوم' : 'Daily rate', money(me.daily_rate))}
+              {line(ar ? 'أجر الساعة' : 'Hourly rate', money(me.hourly_rate))}
+              {line(ar ? 'الساعات المطلوبة حتى الآن' : 'Scheduled hours so far', num(me.scheduled_hours))}
+              {line(ar ? 'الساعات المحتسبة من بداية الشيفت' : 'Hours counted from shift start', num(me.worked_hours))}
+              {line(ar ? 'أيام إجازة معتمدة (مدفوعة)' : 'Approved leave days (paid)', num(me.leave_days))}
+              {line(ar ? 'مكافآت' : 'Bonuses', money(me.bonuses), 'text-emerald-700 dark:text-emerald-400')}
+            </div>
+            <div className={`${card} p-4`}>
+              <h4 className="font-semibold mb-2">{ar ? 'الخصومات الإدارية' : 'Administrative deductions'}</h4>
+              {line(
+                ar ? `نقص ساعات (${num(me.short_hours)} ساعة)` : `Short hours (${num(me.short_hours)} h)`,
+                money(me.short_hours_deduction),
+                'text-rose-700 dark:text-rose-400'
+              )}
+              {line(
+                ar ? `غياب بدون إذن X (${num(me.absence_days)} يوم)` : `Unauthorized absence X (${num(me.absence_days)})`,
+                money(me.absence_deduction),
+                'text-rose-700 dark:text-rose-400'
+              )}
+              {line(
+                ar
+                  ? `تأخير / نسيان بصمة بعد الإنذارات (${num(me.violation_deduction_days)} يوم)`
+                  : `Late / missing punch after warnings (${num(me.violation_deduction_days)} d)`,
+                money(me.violation_deduction),
+                'text-rose-700 dark:text-rose-400'
+              )}
+              {me.not_employed_days > 0 &&
+                line(ar ? 'أيام قبل تاريخ التعيين' : 'Days before hire date', money(me.not_employed_deduction), 'text-rose-700')}
+              {line(ar ? 'جزاءات' : 'Penalties', money(me.penalties), 'text-rose-700 dark:text-rose-400')}
+              {line(ar ? 'استقطاعات أخرى' : 'Other deductions', money(me.manual_deductions), 'text-rose-700 dark:text-rose-400')}
+              {line(ar ? 'إنذارات هذا الشهر' : 'Warnings this month', num(me.warnings_count), 'text-amber-700')}
+              <div className="flex items-center justify-between pt-3 text-base">
+                <span className="font-bold">{ar ? 'الصافي المتوقع' : 'Expected net'}</span>
+                <span className="font-bold text-gold-600 dark:text-gold-400">{money(me.net_salary)}</span>
+              </div>
+            </div>
+          </div>
+        )}
+        {items.length > 0 && (
+          <div className={`${card} overflow-hidden`}>
+            <div className="p-4 border-b border-silver-200 dark:border-charcoal-700 font-bold">
+              {ar ? 'الرواتب المعتمدة' : 'Issued payslips'}
+            </div>
+            <table className="w-full text-sm">
+              <thead className="bg-silver-50 dark:bg-charcoal-800 text-silver-500">
+                <tr>
+                  <th className="p-3 text-start">{ar ? 'تاريخ الإصدار' : 'Issued'}</th>
+                  <th className="p-3 text-start">{ar ? 'الأساسي' : 'Base'}</th>
+                  <th className="p-3 text-start">{ar ? 'الخصومات' : 'Deductions'}</th>
+                  <th className="p-3 text-start">{ar ? 'الصافي' : 'Net'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-silver-100 dark:divide-charcoal-800">
+                {items.map((i) => (
+                  <tr key={i.id}>
+                    <td className="p-3">{new Date(i.created_at).toLocaleDateString(ar ? 'ar-EG' : 'en-GB')}</td>
+                    <td className="p-3">{money(i.base_salary)}</td>
+                    <td className="p-3 text-rose-700">{money(Number(i.total_deductions) + Number(i.total_penalties))}</td>
+                    <td className="p-3 font-bold">{money(i.net_salary)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ------------------------------------------------------------ HR / accountant
+  const totals = calc.reduce(
+    (acc, r) => ({ base: acc.base + Number(r.base_salary), ded: acc.ded + Number(r.total_deductions), net: acc.net + Number(r.net_salary) }),
+    { base: 0, ded: 0, net: 0 }
+  );
+  const runLocked = currentRun && currentRun.status !== 'draft';
+
   return (
     <div className="space-y-6">
-      {canManage && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Bonuses / Penalties / Deductions */}
-          <form onSubmit={addAdjustment} className="bg-white p-4 rounded-2xl border border-silver-200 dark:border-charcoal-700 space-y-3">
-            <h3 className="font-semibold text-sm text-charcoal-800 dark:text-silver-100">
-              {locale === 'ar' ? 'إضافة مكافأة / جزاء / استقطاع' : 'Add Bonus / Penalty / Deduction'}
-            </h3>
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                required
-                value={adjForm.employee_id}
-                onChange={(e) => setAdjForm({ ...adjForm, employee_id: e.target.value })}
-                className="px-2 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm"
-              >
-                <option value="">{locale === 'ar' ? 'الموظف' : 'Employee'}</option>
-                {employees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.full_name}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={adjForm.adjustment_type}
-                onChange={(e) =>
-                  setAdjForm({ ...adjForm, adjustment_type: e.target.value as AdjustmentType })
-                }
-                className="px-2 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm"
-              >
-                <option value="bonus">{t.statuses.bonus}</option>
-                <option value="penalty">{t.statuses.penalty}</option>
-                <option value="deduction">{t.statuses.deduction}</option>
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                required
-                placeholder={locale === 'ar' ? 'المبلغ' : 'Amount'}
-                value={adjForm.amount}
-                onChange={(e) => setAdjForm({ ...adjForm, amount: Number(e.target.value) })}
-                className="px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm"
-              />
-              <input
-                type="text"
-                required
-                placeholder={locale === 'ar' ? 'السبب' : 'Reason'}
-                value={adjForm.reason}
-                onChange={(e) => setAdjForm({ ...adjForm, reason: e.target.value })}
-                className="px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm"
-              />
-            </div>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-charcoal-900 dark:bg-gold-500 text-white text-sm font-medium">
-              {t.common.save}
-            </button>
-          </form>
-
-          {/* Payroll Run & Item Entry */}
-          <div className="bg-white p-4 rounded-2xl border border-silver-200 dark:border-charcoal-700 space-y-4">
-            <form onSubmit={createRun} className="flex flex-wrap items-end gap-2">
-              <div>
-                <label className="block text-xs text-silver-500 dark:text-silver-300 mb-1">
-                  {locale === 'ar' ? 'السنة' : 'Year'}
-                </label>
-                <input
-                  type="number"
-                  value={runForm.period_year}
-                  onChange={(e) => setRunForm({ ...runForm, period_year: Number(e.target.value) })}
-                  className="w-24 px-2 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-silver-500 dark:text-silver-300 mb-1">
-                  {locale === 'ar' ? 'الشهر' : 'Month'}
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={12}
-                  value={runForm.period_month}
-                  onChange={(e) => setRunForm({ ...runForm, period_month: Number(e.target.value) })}
-                  className="w-20 px-2 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm"
-                />
-              </div>
-              <button type="submit" className="px-3 py-1.5 rounded-lg bg-slate-800 text-white text-sm">
-                {locale === 'ar' ? 'إنشاء مسير رواتب' : 'Create Payroll Run'}
-              </button>
-            </form>
-
-            <form onSubmit={addPayrollItem} className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              <select
-                required
-                value={itemForm.payroll_run_id}
-                onChange={(e) => setItemForm({ ...itemForm, payroll_run_id: e.target.value })}
-                className="px-2 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 text-xs"
-              >
-                <option value="">{locale === 'ar' ? 'المسير' : 'Run'}</option>
-                {runs.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.period_year}-{String(r.period_month).padStart(2, '0')}
-                  </option>
-                ))}
-              </select>
-              <select
-                required
-                value={itemForm.employee_id}
-                onChange={(e) => setItemForm({ ...itemForm, employee_id: e.target.value })}
-                className="px-2 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 text-xs"
-              >
-                <option value="">{locale === 'ar' ? 'الموظف' : 'Employee'}</option>
-                {employees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.full_name}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                placeholder={locale === 'ar' ? 'الأساسي' : 'Base'}
-                value={itemForm.base_salary}
-                onChange={(e) => setItemForm({ ...itemForm, base_salary: Number(e.target.value) })}
-                className="px-2 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 text-xs"
-              />
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                placeholder={locale === 'ar' ? 'المكافآت' : 'Bonuses'}
-                value={itemForm.total_bonuses}
-                onChange={(e) => setItemForm({ ...itemForm, total_bonuses: Number(e.target.value) })}
-                className="px-2 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 text-xs"
-              />
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                placeholder={locale === 'ar' ? 'الجزاءات' : 'Penalties'}
-                value={itemForm.total_penalties}
-                onChange={(e) => setItemForm({ ...itemForm, total_penalties: Number(e.target.value) })}
-                className="px-2 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 text-xs"
-              />
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                placeholder={locale === 'ar' ? 'الاستقطاعات' : 'Deductions'}
-                value={itemForm.total_deductions}
-                onChange={(e) => setItemForm({ ...itemForm, total_deductions: Number(e.target.value) })}
-                className="px-2 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 text-xs"
-              />
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                required
-                placeholder={locale === 'ar' ? 'الصافي' : 'Net Salary'}
-                value={itemForm.net_salary}
-                onChange={(e) => setItemForm({ ...itemForm, net_salary: Number(e.target.value) })}
-                className="px-2 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 text-xs"
-              />
-              <button type="submit" className="px-3 py-1.5 rounded-lg bg-charcoal-900 dark:bg-gold-500 text-white text-xs font-medium">
-                {t.common.save}
-              </button>
-            </form>
+      <div className={`${card} p-4 space-y-3`}>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h3 className="font-bold">{ar ? 'احتساب الرواتب تلقائياً' : 'Automatic payroll'}</h3>
+            <p className="text-xs text-silver-500 mt-1 max-w-2xl">
+              {ar
+                ? 'أجر اليوم = الراتب ÷ أيام العمل حسب الجدول. الساعات تُحتسب من بداية الشيفت حتى نهايته، ويُخصم نقص الساعات، والغياب بدون إذن (X) يومين، والتأخير/نسيان البصمة بعد الإنذارات ربع يوم.'
+                : 'Daily rate = salary ÷ scheduled working days. Hours count from shift start to shift end; short hours are deducted, absence X = 2 days, late/missing punch after warnings = ¼ day.'}
+            </p>
           </div>
+          {periodPicker}
         </div>
-      )}
-
-      {/* Payroll Items Table */}
-      <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 overflow-hidden">
-        <div className="p-4 border-b border-silver-200 dark:border-charcoal-700">
-          <h3 className="font-bold text-charcoal-800 dark:text-silver-100">{t.nav.payroll}</h3>
+        {banner}
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="px-3 py-1.5 rounded-lg bg-silver-100 dark:bg-charcoal-800">
+            {ar ? 'إجمالي الأساسي' : 'Total base'}: <b>{money(totals.base)}</b>
+          </span>
+          <span className="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+            {ar ? 'إجمالي الخصومات' : 'Total deductions'}: <b>{money(totals.ded)}</b>
+          </span>
+          <span className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+            {ar ? 'إجمالي الصافي' : 'Total net'}: <b>{money(totals.net)}</b>
+          </span>
+          <span className="ms-auto flex flex-wrap gap-2">
+            <button type="button" onClick={exportCalc} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700">
+              <Download className="w-4 h-4" /> {t.common.exportCsv}
+            </button>
+            {!runLocked && (
+              <button type="button" onClick={saveRun} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-charcoal-900 dark:bg-gold-500 text-white font-medium">
+                <Save className="w-4 h-4" /> {currentRun ? (ar ? 'تحديث المسير (مسودة)' : 'Refresh draft run') : (ar ? 'حفظ كمسير رواتب' : 'Save payroll run')}
+              </button>
+            )}
+            {currentRun?.status === 'draft' && (
+              <button type="button" onClick={() => setRunStatus('approved')} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white font-medium">
+                <CheckCircle2 className="w-4 h-4" /> {ar ? 'اعتماد المسير' : 'Approve run'}
+              </button>
+            )}
+            {currentRun?.status === 'approved' && (
+              <button type="button" onClick={() => setRunStatus('paid')} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-700 text-white font-medium">
+                <CheckCircle2 className="w-4 h-4" /> {ar ? 'تم الصرف' : 'Mark paid'}
+              </button>
+            )}
+            {currentRun && (
+              <span className="px-3 py-2 rounded-lg bg-gold-500/15 text-gold-700 dark:text-gold-400 font-semibold">
+                {t.payroll[currentRun.status]}
+              </span>
+            )}
+          </span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-start">
-            <thead className="bg-silver-50 dark:bg-charcoal-800 text-silver-500 dark:text-silver-300">
+          <table className="w-full text-xs sm:text-sm">
+            <thead className="bg-silver-50 dark:bg-charcoal-800 text-silver-500">
               <tr>
-                <th className="p-3 text-start">{locale === 'ar' ? 'الموظف' : 'Employee'}</th>
-                <th className="p-3 text-start">{locale === 'ar' ? 'الأساسي' : 'Base'}</th>
-                <th className="p-3 text-start">{locale === 'ar' ? 'المكافآت' : 'Bonuses'}</th>
-                <th className="p-3 text-start">{locale === 'ar' ? 'الجزاءات' : 'Penalties'}</th>
-                <th className="p-3 text-start">{locale === 'ar' ? 'الاستقطاعات' : 'Deductions'}</th>
-                <th className="p-3 text-start">{locale === 'ar' ? 'الصافي' : 'Net'}</th>
+                <th className="p-2 text-start">{ar ? 'الموظف' : 'Employee'}</th>
+                <th className="p-2 text-start">{ar ? 'الأساسي' : 'Base'}</th>
+                <th className="p-2 text-start">{ar ? 'أيام العمل' : 'Days'}</th>
+                <th className="p-2 text-start">{ar ? 'الساعات (فعلي/مطلوب)' : 'Hours (worked/sched.)'}</th>
+                <th className="p-2 text-start">{ar ? 'نقص الساعات' : 'Short hours'}</th>
+                <th className="p-2 text-start">{ar ? 'غياب X' : 'Absence X'}</th>
+                <th className="p-2 text-start">{ar ? 'إنذارات / خصم مخالفات' : 'Warnings / violations'}</th>
+                <th className="p-2 text-start">{ar ? 'مكافآت' : 'Bonuses'}</th>
+                <th className="p-2 text-start">{ar ? 'جزاءات واستقطاعات' : 'Penalties & other'}</th>
+                <th className="p-2 text-start">{ar ? 'الصافي' : 'Net'}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {items.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="p-6 text-center text-slate-400">
-                    {t.common.noData}
-                  </td>
-                </tr>
+            <tbody className="divide-y divide-silver-100 dark:divide-charcoal-800">
+              {calcLoading ? (
+                <tr><td colSpan={10} className="p-6 text-center text-silver-400">{t.common.loading}</td></tr>
+              ) : calc.length === 0 ? (
+                <tr><td colSpan={10} className="p-6 text-center text-silver-400">{t.common.noData}</td></tr>
               ) : (
-                items.map((item) => (
-                  <tr key={item.id}>
-                    <td className="p-3 font-medium">
-                      {employees.find((e) => e.id === item.employee_id)?.full_name || '—'}
+                calc.map((r) => (
+                  <tr key={r.employee_id}>
+                    <td className="p-2 font-medium">
+                      {r.full_name}
+                      <div className="text-[11px] text-silver-400">{r.employee_code}</div>
                     </td>
-                    <td className="p-3">{formatMoney(item.base_salary)}</td>
-                    <td className="p-3 text-emerald-700">{formatMoney(item.total_bonuses)}</td>
-                    <td className="p-3 text-rose-700">{formatMoney(item.total_penalties)}</td>
-                    <td className="p-3 text-amber-700">{formatMoney(item.total_deductions)}</td>
-                    <td className="p-3 font-bold">{formatMoney(item.net_salary)}</td>
+                    <td className="p-2">
+                      {Number(r.base_salary) > 0 ? money(r.base_salary) : <span className="text-amber-600">{ar ? 'لم يُحدد' : 'Not set'}</span>}
+                    </td>
+                    <td className="p-2">{num(r.working_days)}</td>
+                    <td className="p-2">{num(r.worked_hours)} / {num(r.scheduled_hours)}</td>
+                    <td className="p-2 text-rose-700">{money(r.short_hours_deduction)}</td>
+                    <td className="p-2 text-rose-700">
+                      {r.absence_days > 0 ? <span className="font-bold">X×{r.absence_days}</span> : '—'} {r.absence_days > 0 && money(r.absence_deduction)}
+                    </td>
+                    <td className="p-2">
+                      <span className="text-amber-700">{num(r.warnings_count)}</span>
+                      {Number(r.violation_deduction_days) > 0 && (
+                        <span className="text-rose-700"> / {num(r.violation_deduction_days)} {ar ? 'يوم' : 'd'} = {money(r.violation_deduction)}</span>
+                      )}
+                    </td>
+                    <td className="p-2 text-emerald-700">{money(r.bonuses)}</td>
+                    <td className="p-2 text-rose-700">{money(Number(r.penalties) + Number(r.manual_deductions) + Number(r.not_employed_deduction))}</td>
+                    <td className="p-2 font-bold">{money(r.net_salary)}</td>
                   </tr>
                 ))
               )}
             </tbody>
           </table>
         </div>
+        {currentRun && runItems.length > 0 && (
+          <p className="text-xs text-silver-500">
+            {ar ? `المسير المحفوظ يضم ${runItems.length} موظف.` : `Saved run has ${runItems.length} employees.`}
+          </p>
+        )}
       </div>
 
-      {/* Adjustments History */}
-      <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 overflow-hidden">
-        <div className="p-4 border-b border-silver-200 dark:border-charcoal-700">
-          <h3 className="font-bold text-charcoal-800 dark:text-silver-100">
-            {locale === 'ar' ? 'سجل المكافآت والجزاءات' : 'Adjustments Log'}
-          </h3>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Salaries */}
+        <div className={`${card} overflow-hidden`}>
+          <div className="p-4 border-b border-silver-200 dark:border-charcoal-700">
+            <h3 className="font-bold">{ar ? 'الرواتب الأساسية' : 'Base salaries'}</h3>
+            <p className="text-xs text-silver-500 mt-1">{ar ? 'يحددها الموارد البشرية أو المحاسب.' : 'Set by HR or the accountant.'}</p>
+          </div>
+          <div className="max-h-96 overflow-y-auto divide-y divide-silver-100 dark:divide-charcoal-800">
+            {employees.filter((e) => e.is_active).map((emp) => (
+              <div key={emp.id} className="flex items-center gap-2 px-4 py-2 text-sm">
+                <span className="flex-1 truncate">{emp.full_name}</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={salaryDraft[emp.id] ?? (salaries[emp.id]?.base_salary ?? '')}
+                  placeholder={ar ? 'الراتب' : 'Salary'}
+                  onChange={(e) => setSalaryDraft({ ...salaryDraft, [emp.id]: e.target.value })}
+                  className={`${input} w-32 py-1.5`}
+                />
+                <button
+                  type="button"
+                  disabled={salaryDraft[emp.id] === undefined}
+                  onClick={() => saveSalary(emp.id)}
+                  className="px-3 py-1.5 rounded-lg bg-charcoal-900 dark:bg-gold-500 text-white text-xs disabled:opacity-30"
+                >
+                  {t.common.save}
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm text-start">
-            <thead className="bg-silver-50 dark:bg-charcoal-800 text-silver-500 dark:text-silver-300">
-              <tr>
-                <th className="p-3 text-start">{locale === 'ar' ? 'الموظف' : 'Employee'}</th>
-                <th className="p-3 text-start">{locale === 'ar' ? 'النوع' : 'Type'}</th>
-                <th className="p-3 text-start">{locale === 'ar' ? 'المبلغ' : 'Amount'}</th>
-                <th className="p-3 text-start">{locale === 'ar' ? 'السبب' : 'Reason'}</th>
-                <th className="p-3 text-start">{t.common.date}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {adjustments.map((adj) => (
-                <tr key={adj.id}>
-                  <td className="p-3 font-medium">
-                    {employees.find((e) => e.id === adj.employee_id)?.full_name || '—'}
-                  </td>
-                  <td className="p-3">{t.statuses[adj.adjustment_type]}</td>
-                  <td className="p-3">{formatMoney(adj.amount)}</td>
-                  <td className="p-3">{adj.reason}</td>
-                  <td className="p-3">{adj.effective_date}</td>
-                </tr>
+
+        {/* Bonuses / Penalties / Deductions */}
+        <form onSubmit={addAdjustment} className={`${card} p-4 space-y-3`}>
+          <h3 className="font-bold">{ar ? 'إضافة مكافأة / جزاء / استقطاع' : 'Add bonus / penalty / deduction'}</h3>
+          <div className="grid grid-cols-2 gap-2">
+            <select required value={adjForm.employee_id} onChange={(e) => setAdjForm({ ...adjForm, employee_id: e.target.value })} className={input}>
+              <option value="">{ar ? 'الموظف' : 'Employee'}</option>
+              {employees.map((emp) => (
+                <option key={emp.id} value={emp.id}>{emp.full_name}</option>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </select>
+            <select
+              value={adjForm.adjustment_type}
+              onChange={(e) => setAdjForm({ ...adjForm, adjustment_type: e.target.value as AdjustmentType })}
+              className={input}
+            >
+              <option value="bonus">{t.statuses.bonus}</option>
+              <option value="penalty">{t.statuses.penalty}</option>
+              <option value="deduction">{t.statuses.deduction}</option>
+            </select>
+            <input
+              type="number" min={0} step="0.01" required
+              placeholder={ar ? 'المبلغ' : 'Amount'}
+              value={adjForm.amount}
+              onChange={(e) => setAdjForm({ ...adjForm, amount: Number(e.target.value) })}
+              className={input}
+            />
+            <input
+              type="text" required minLength={2}
+              placeholder={ar ? 'السبب' : 'Reason'}
+              value={adjForm.reason}
+              onChange={(e) => setAdjForm({ ...adjForm, reason: e.target.value })}
+              className={input}
+            />
+          </div>
+          <button type="submit" className="px-4 py-2 rounded-lg bg-charcoal-900 dark:bg-gold-500 text-white text-sm font-medium">
+            {t.common.save}
+          </button>
+          <div className="max-h-56 overflow-y-auto">
+            <table className="w-full text-xs">
+              <tbody className="divide-y divide-silver-100 dark:divide-charcoal-800">
+                {adjustments.slice(0, 50).map((adj) => (
+                  <tr key={adj.id}>
+                    <td className="py-1.5">{nameOf(adj.employee_id)}</td>
+                    <td className="py-1.5">{t.statuses[adj.adjustment_type]}</td>
+                    <td className="py-1.5">{money(adj.amount)}</td>
+                    <td className="py-1.5 text-silver-500">{adj.reason}</td>
+                    <td className="py-1.5 text-silver-500">{adj.effective_date}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </form>
       </div>
     </div>
   );

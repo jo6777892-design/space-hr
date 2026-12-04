@@ -20,6 +20,7 @@ import {
   X,
   CalendarDays,
   Package,
+  AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from './AuthContext';
 import { BrandLogo } from './src/components/BrandLogo';
@@ -52,6 +53,7 @@ export function Layout({ activePage, onNavigate, unreadCount, children }: Layout
     { key: 'employees', label: t.nav.employees, icon: <Users className="w-5 h-5" /> },
     { key: 'attendance', label: t.nav.attendance, icon: <Clock className="w-5 h-5" /> },
     { key: 'schedules', label: t.nav.schedules, icon: <CalendarDays className="w-5 h-5" /> },
+    { key: 'violations', label: t.nav.violations, icon: <AlertTriangle className="w-5 h-5" /> },
     { key: 'leaves', label: t.nav.leaves, icon: <CalendarCheck className="w-5 h-5" /> },
     { key: 'payroll', label: t.nav.payroll, icon: <Wallet className="w-5 h-5" /> },
     { key: 'reports', label: t.nav.reports, icon: <FileSpreadsheet className="w-5 h-5" /> },

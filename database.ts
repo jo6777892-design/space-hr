@@ -224,6 +224,72 @@ export interface PayrollItem {
   net_salary: number;
   notes: string | null;
   created_at: string;
+  working_days?: number;
+  worked_hours?: number;
+  scheduled_hours?: number;
+  absence_days?: number;
+  attendance_deduction?: number;
+  violation_deduction?: number;
+  details?: Partial<PayrollCalcRow>;
+}
+
+/** One row of the calculate_payroll RPC. */
+export interface PayrollCalcRow {
+  employee_id: string;
+  full_name: string;
+  employee_code: string;
+  base_salary: number;
+  working_days: number;
+  daily_rate: number;
+  hourly_rate: number;
+  scheduled_hours: number;
+  worked_hours: number;
+  short_hours: number;
+  short_hours_deduction: number;
+  leave_days: number;
+  absence_days: number;
+  absence_deduction: number;
+  warnings_count: number;
+  violation_deduction_days: number;
+  violation_deduction: number;
+  not_employed_days: number;
+  not_employed_deduction: number;
+  bonuses: number;
+  penalties: number;
+  manual_deductions: number;
+  total_deductions: number;
+  net_salary: number;
+}
+
+export type ViolationType = 'late' | 'missing_punch' | 'absence';
+
+export interface AttendanceViolation {
+  id: string;
+  company_id: string;
+  employee_id: string;
+  work_date: string;
+  violation_type: ViolationType;
+  occurrence_no: number;
+  action: 'warning' | 'deduction';
+  deduction_days: number;
+  late_minutes: number | null;
+  status: 'active' | 'waived' | 'void';
+  waived_by: string | null;
+  waived_at: string | null;
+  waive_reason: string | null;
+  created_at: string;
+}
+
+export interface PayrollPolicy {
+  company_id: string;
+  violations_enabled: boolean;
+  late_threshold_minutes: number;
+  late_warning_limit: number;
+  missing_punch_warning_limit: number;
+  repeat_penalty_days: number;
+  absence_penalty_days: number;
+  deduct_short_hours: boolean;
+  weekend_days: number[];
 }
 
 export interface NotificationItem {

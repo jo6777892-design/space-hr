@@ -43,6 +43,7 @@ export function EmployeesPage() {
     shift_id: '',
     role: 'employee',
     branch_id: '',
+    base_salary: '',
   });
   const [invitations, setInvitations] = useState<InvitationRow[]>([]);
   const [inviteResult, setInviteResult] = useState<InviteResult | null>(null);
@@ -157,11 +158,28 @@ export function EmployeesPage() {
       p_role: empForm.role,
       p_branch_id: empForm.branch_id || null,
     });
-    setSavingEmployee(false);
     if (error) {
+      setSavingEmployee(false);
       setFormMessage((locale === 'ar' ? 'تعذر إضافة الموظف: ' : 'Could not add employee: ') + error.message);
       return;
     }
+    if (newEmployeeId && empForm.base_salary !== '') {
+      const { error: salaryError } = await supabase.rpc('set_employee_salary', {
+        p_employee: newEmployeeId as string,
+        p_base_salary: Number(empForm.base_salary),
+      });
+      if (salaryError) {
+        setSavingEmployee(false);
+        setFormMessage(
+          (locale === 'ar'
+            ? 'تمت إضافة الموظف لكن تعذر حفظ الراتب — أضفه من صفحة الرواتب: '
+            : 'Employee added but the salary could not be saved — set it from the Payroll page: ') + salaryError.message
+        );
+        await loadData();
+        return;
+      }
+    }
+    setSavingEmployee(false);
     const newName = empForm.full_name.trim();
     setEmpForm({
       employee_code: '',
@@ -173,6 +191,7 @@ export function EmployeesPage() {
       shift_id: '',
       role: 'employee',
       branch_id: '',
+      base_salary: '',
     });
     setFormMessage(
       locale === 'ar'
@@ -357,6 +376,23 @@ export function EmployeesPage() {
                     </option>
                   ))}
                 </select>
+              </div>
+              <div>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  required
+                  placeholder={locale === 'ar' ? 'الراتب الأساسي الشهري (ج.م)' : 'Monthly base salary (EGP)'}
+                  value={empForm.base_salary}
+                  onChange={(e) => setEmpForm({ ...empForm, base_salary: e.target.value })}
+                  className="w-full px-3 py-1.5 rounded-lg border border-silver-300 dark:border-charcoal-700 text-sm"
+                />
+                <p className="text-[11px] text-silver-500 mt-1">
+                  {locale === 'ar'
+                    ? 'يُحسب أجر اليوم = الراتب ÷ أيام العمل في الشهر حسب الجدول، وتُحتسب الساعات من بداية الشيفت.'
+                    : 'Daily rate = salary ÷ scheduled working days; hours count from the shift start.'}
+                </p>
               </div>
               <button
                 type="submit"
