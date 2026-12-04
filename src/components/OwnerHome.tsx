@@ -188,6 +188,7 @@ export function OwnerHome({ onNavigate }: { onNavigate?: (page: PageKey) => void
           onClose={() => setOpen(null)}
           onChanged={load}
           onNavigate={onNavigate}
+          staffOnly
         />
       )}
     </div>

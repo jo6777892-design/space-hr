@@ -19,12 +19,15 @@ export function BranchDetails({
   onClose,
   onChanged,
   onNavigate,
+  staffOnly = false,
 }: {
   branch: Branch;
   companyName?: string;
   onClose: () => void;
   onChanged?: () => void;
   onNavigate?: (page: PageKey) => void;
+  /** Only the branch staff list (used from the home screen). */
+  staffOnly?: boolean;
 }) {
   const { profile, company, locale } = useAuth();
   const ar = locale === 'ar';
@@ -146,11 +149,11 @@ export function BranchDetails({
           </div>
           <div className="flex-1 min-w-0">
             <div className="text-lg font-extrabold truncate">{branch.name}</div>
-            <div className="text-xs text-silver-300 truncate">
+            {!staffOnly && <div className="text-xs text-silver-300 truncate">
               <span className="font-mono" dir="ltr">{branch.code}</span>
               {companyName ? ` · ${companyName}` : ''}
               {branch.address ? ` · ${branch.address}` : ''}
-            </div>
+            </div>}
           </div>
           <button type="button" onClick={onClose} className="p-2 rounded-xl hover:bg-charcoal-800" aria-label={ar ? 'إغلاق' : 'Close'}>
             <X className="w-5 h-5" />
@@ -158,6 +161,7 @@ export function BranchDetails({
         </div>
 
         <div className="p-5 space-y-5">
+          {!staffOnly && (<>
           {/* Today */}
           {loading ? (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-16" />)}</div>
@@ -243,6 +247,8 @@ export function BranchDetails({
               )}
             </div>
           )}
+
+          </>)}
 
           {/* Staff */}
           <div className="space-y-2">
