@@ -65,7 +65,8 @@ jobs:
             DB_URL=""
             for H in aws-0 aws-1; do
               CANDIDATE="postgresql://postgres.$PROJECT_REF:$ENC@$H-$PROJECT_REGION.pooler.supabase.com:5432/postgres?sslmode=require"
-              if $PSQL "$CANDIDATE" -tAc 'select 1' >/dev/null 2>&1; then DB_URL="$CANDIDATE"; echo "Connected through $H pooler"; break; fi
+              if ERR=$($PSQL "$CANDIDATE" -tAc 'select 1' 2>&1 >/dev/null); then DB_URL="$CANDIDATE"; echo "Connected through $H pooler"; break; fi
+              echo "$H-$PROJECT_REGION: $(echo "$ERR" | head -2)"
             done
             if [ -z "$DB_URL" ]; then echo "::error::Could not connect to the database. Check SUPABASE_DB_PASSWORD."; exit 1; fi
           fi
