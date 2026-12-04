@@ -17,6 +17,10 @@ import { canAccessPage, PageKey } from './src/config/rbac';
 import { PunchCard } from './src/components/PunchCard';
 import { useCompanyBranding } from './src/branding/CompanyBrandingContext';
 import { LeaveBalance, Shift } from './database';
+import { DashboardCharts } from './src/components/DashboardCharts';
+import { PushToggle } from './src/components/PushToggle';
+import { Skeleton } from './src/components/Feedback';
+import { fmtDate } from './src/utils/format';
 
 interface DashboardPageProps {
   onNavigate?: (page: PageKey) => void;
@@ -39,6 +43,12 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
   const [myShift, setMyShift] = useState<Shift | null>(null);
   const [leaveBalance, setLeaveBalance] = useState<LeaveBalance | null>(null);
   const [showShiftModal, setShowShiftModal] = useState(false);
+  const [statsLoaded, setStatsLoaded] = useState(false);
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setClock(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     const today = new Intl.DateTimeFormat('en-CA', {
@@ -85,6 +95,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
         companiesCount,
         pendingRegistrations,
       });
+      setStatsLoaded(true);
 
       if (employee?.shift_id) {
         const { data: sh } = await supabase.from('shifts').select('*').eq('id', employee.shift_id).maybeSingle();
@@ -106,6 +117,17 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
   }, [company?.timezone, employee?.id, employee?.shift_id, profile?.role]);
 
   const role = profile?.role || 'employee';
+  const ar = locale === 'ar';
+  const tz = company?.timezone || 'Africa/Cairo';
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: tz }).format(clock));
+  const firstName = (profile?.full_name || '').split(' ')[0];
+  const greeting =
+    hour < 12
+      ? { ar: 'صباح الخير', en: 'Good morning', emoji: '☀️' }
+      : hour < 17
+      ? { ar: 'نهارك سعيد', en: 'Good afternoon', emoji: '🌤️' }
+      : { ar: 'مساء الخير', en: 'Good evening', emoji: '🌙' };
+  const clockText = clock.toLocaleTimeString(ar ? 'ar-EG-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: tz });
 
   const cards: { label: string; value: number; icon: React.ReactNode; page: PageKey }[] =
     role === 'owner'
@@ -193,6 +215,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
     <div className="space-y-6">
       {/* The punch button comes first on the home screen. */}
       <PunchCard />
+      {role !== 'owner' && <PushToggle compact />}
       {/* Fawry-inspired Hero Welcome Banner */}
       <div className="rounded-2xl bg-charcoal-900 text-white p-5 sm:p-6 border border-charcoal-700 shadow-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-4 min-w-0">
@@ -211,15 +234,15 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
               {company?.name || 'SPACE HR'}
             </span>
             <h1 className="text-xl sm:text-2xl font-bold">
-              {locale === 'ar' ? `مرحباً، ${profile?.full_name}` : `Welcome, ${profile?.full_name}`}
+              {ar ? `${greeting.ar} يا ${firstName} ${greeting.emoji}` : `${greeting.en}, ${firstName} ${greeting.emoji}`}
             </h1>
             <p className="text-xs sm:text-sm text-silver-300 mt-1">
-              {locale === 'ar'
-                ? 'ملخص سريع لحالة العمل والعمليات اليومية'
-                : 'Quick overview of today’s operations and key metrics'}
+              {fmtDate(clock, ar)}
             </p>
           </div>
         </div>
+        <div className="flex flex-col items-start sm:items-end gap-2">
+        <div className="text-3xl sm:text-4xl font-bold tabular-nums tracking-tight text-white" dir="ltr" aria-live="off">{clockText}</div>
         {myShift && (
           <button
             type="button"
@@ -229,11 +252,17 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
             {locale === 'ar' ? `الوردية: ${myShift.name}` : `Shift: ${myShift.name}`}
           </button>
         )}
+        </div>
       </div>
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {cards.map((card) => {
+        {!statsLoaded ? Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 p-5 flex items-center justify-between">
+            <div className="space-y-2"><Skeleton className="h-3 w-24" /><Skeleton className="h-7 w-12" /></div>
+            <Skeleton className="w-11 h-11 rounded-xl" />
+          </div>
+        )) : cards.map((card) => {
           const clickable = !!onNavigate && canAccessPage(role, card.page);
           return (
             <button
@@ -259,6 +288,8 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           );
         })}
       </div>
+
+      <DashboardCharts />
 
       {/* Shift Details Modal */}
       {showShiftModal && myShift && (

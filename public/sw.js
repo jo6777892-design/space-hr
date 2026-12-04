@@ -2,13 +2,16 @@
 // Security Policy: Caches ONLY static shell & brand assets.
 // NEVER caches Supabase API, Auth tokens, Payroll, Employee records, or private storage.
 
-const CACHE_NAME = 'space-hr-shell-v2';
+const CACHE_NAME = 'space-hr-shell-v3';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './offline.html',
   './manifest.webmanifest',
-  './brand/space-hr-logo.png',
+  './brand/logo-light.png',
+  './brand/logo-dark.png',
+  './brand/mark-light.png',
+  './brand/mark-dark.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/favicon.png',
@@ -70,4 +73,39 @@ self.addEventListener('fetch', (event) => {
       })
     );
   }
+});
+
+// ---------------------------------------------------------------- Web Push
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (e) {
+    data = { title: 'SPACE HR', body: event.data ? event.data.text() : '' };
+  }
+  const title = data.title || 'SPACE HR';
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: data.body || '',
+      icon: './icons/icon-192.png',
+      badge: './icons/favicon.png',
+      tag: data.tag || undefined,
+      dir: 'rtl',
+      lang: 'ar',
+      data: { url: data.url || './' },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || './';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const client of list) {
+        if ('focus' in client) return client.focus();
+      }
+      return self.clients.openWindow(target);
+    })
+  );
 });

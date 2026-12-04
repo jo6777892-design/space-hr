@@ -4,6 +4,7 @@ import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { exportToExcelCsv } from './exportCsv';
 import { Employee, EmployeeBankAccount, PaymentMethod, SalaryTransferRow } from './database';
+import { useToastMessage } from './src/components/Toast';
 
 const card = 'bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700';
 const input = 'px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 bg-white dark:bg-charcoal-800 text-sm';
@@ -34,6 +35,7 @@ export function BankAccountsPanel({ year, month }: { year: number; month: number
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(empty);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  useToastMessage(message);
 
   const showError = (raw: string) => {
     const hit = ar ? ERRORS_AR.find(([k]) => raw.toLowerCase().includes(k.toLowerCase())) : undefined;
@@ -111,9 +113,6 @@ export function BankAccountsPanel({ year, month }: { year: number; month: number
           <Download className="w-4 h-4" /> {ar ? `ملف تحويل رواتب ${month}/${year}` : `Transfer sheet ${month}/${year}`}
         </button>
       </div>
-      {message && (
-        <p className={`m-3 text-sm px-3 py-2 rounded-lg ${message.kind === 'ok' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>{message.text}</p>
-      )}
       <div className="max-h-[28rem] overflow-y-auto divide-y divide-silver-100 dark:divide-charcoal-800">
         {employees.filter((e) => e.is_active).map((e) => {
           const a = accounts[e.id];

@@ -3,6 +3,8 @@ import { Building2, Check, CreditCard, FileText, KeyRound, MapPin, Plus, ShieldA
 import { supabase } from '../../supabase';
 import { useAuth } from '../../AuthContext';
 import { AuditLog, BranchLocationChange, Company, CompanyRegistrationRequest, SubscriptionPlan } from '../../database';
+import { useToastMessage } from '../components/Toast';
+import { fmtDateTime } from '../utils/format';
 
 type OwnerTab = 'companies' | 'requests' | 'locations' | 'plans' | 'permissions' | 'audit';
 type PlatformUser = { id: string; company_id: string | null; full_name: string; email: string; role: string };
@@ -22,7 +24,9 @@ export function PlatformOwnerPage() {
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  useToastMessage(message);
   const [error, setError] = useState<string | null>(null);
+  useToastMessage(error);
   const [activationLink, setActivationLink] = useState<string | null>(null);
   const [locationRequests, setLocationRequests] = useState<BranchLocationChange[]>([]);
   const [branchNames, setBranchNames] = useState<Record<string, string>>({});
@@ -256,8 +260,6 @@ export function PlatformOwnerPage() {
         ))}
       </div>
 
-      {error && <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-xs">{error}</div>}
-      {message && <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs">{message}</div>}
       {activationLink && (
         <div className="p-3 rounded-xl border border-emerald-200 dark:border-emerald-800 space-y-2">
           <input
@@ -582,7 +584,7 @@ export function PlatformOwnerPage() {
             <tbody className="divide-y divide-silver-200 dark:divide-charcoal-700">
               {auditLogs.map((log) => (
                 <tr key={log.id}>
-                  <td className="p-3 whitespace-nowrap">{new Date(log.created_at).toLocaleString()}</td>
+                  <td className="p-3 whitespace-nowrap">{fmtDateTime(log.created_at, locale === 'ar')}</td>
                   <td className="p-3">{log.actor_email || '-'} ({log.actor_role || '-'})</td>
                   <td className="p-3 font-mono font-semibold text-gold-600 dark:text-gold-400">{log.action}</td>
                   <td className="p-3">{log.entity_type}</td>

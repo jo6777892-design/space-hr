@@ -3,6 +3,7 @@ import { Crosshair, MapPin } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { Branch, BranchLocationChange } from './database';
+import { useToastMessage } from './src/components/Toast';
 
 const card = 'bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700';
 const input = 'px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 bg-white dark:bg-charcoal-800 text-sm';
@@ -18,6 +19,7 @@ export function BranchLocationPanel() {
   const [accuracy, setAccuracy] = useState<number | null>(null);
   const [locating, setLocating] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  useToastMessage(message);
 
   const load = async () => {
     const [{ data: brs }, { data: ch }] = await Promise.all([
@@ -170,11 +172,6 @@ export function BranchLocationPanel() {
           {ar
             ? `دقة الموقع الحالية ±${accuracy} متر${accuracy > Number(form.radius) ? ' — أكبر من النطاق، حاول من مكان مفتوح أو انتظر قليلاً وأعد المحاولة قبل الحفظ.' : ''}`
             : `Current accuracy ±${accuracy} m${accuracy > Number(form.radius) ? ' — larger than the radius; retry outdoors before saving.' : ''}`}
-        </p>
-      )}
-      {message && (
-        <p role="status" className={`text-sm px-3 py-2 rounded-lg ${message.kind === 'ok' ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300'}`}>
-          {message.text}
         </p>
       )}
     </div>

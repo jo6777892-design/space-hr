@@ -4,6 +4,9 @@ import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { AdvancesPanel } from './AdvancesPanel';
 import { Company, Employee, LeaveRequest, RequestStatus } from './database';
+import { useToastMessage } from './src/components/Toast';
+import { EmptyState } from './src/components/Feedback';
+import { LeaveCalendar } from './src/components/LeaveCalendar';
 
 const MAX_CERTIFICATE_SIZE = 5 * 1024 * 1024;
 const ALLOWED_CERTIFICATE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
@@ -60,6 +63,7 @@ export function LeavesPage() {
   }, [certificate]);
   const [hrEmail, setHrEmail] = useState((company as Company | null)?.hr_notification_email || '');
   const [message, setMessage] = useState<string | null>(null);
+  useToastMessage(message);
   const [saving, setSaving] = useState(false);
 
   const isSickLeave = form.leave_type === 'sick';
@@ -323,7 +327,8 @@ export function LeavesPage() {
         </form>
       )}
 
-      {message && <p role="status" className="text-sm text-gold-600 dark:text-gold-400 bg-gold-500/10 border border-gold-500/40 rounded-xl p-3">{message}</p>}
+
+      {canViewCertificates && <LeaveCalendar requests={requests} employees={employees} ar={ar} />}
 
       <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 overflow-hidden">
         <div className="p-4 border-b border-silver-200 dark:border-charcoal-700">
@@ -344,9 +349,9 @@ export function LeavesPage() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {requests.length === 0 ? (
-                <tr><td colSpan={canReview ? 7 : 6} className="p-6 text-center text-slate-400">{t.common.noData}</td></tr>
+                <tr><td colSpan={canReview ? 7 : 6}><EmptyState title={ar ? 'مفيش طلبات إجازة' : 'No leave requests'} hint={ar ? 'اختار نوع الإجازة والتاريخ من فوق وابعت طلبك.' : 'Pick a leave type and dates above to send a request.'} /></td></tr>
               ) : requests.map((req) => (
-                <tr key={req.id} className="hover:bg-silver-50 dark:bg-charcoal-800">
+                <tr key={req.id} className="hover:bg-silver-50 dark:hover:bg-charcoal-800">
                   <td className="p-3 font-medium">{employees.find((e) => e.id === req.employee_id)?.full_name || '—'}</td>
                   <td className="p-3">{leaveLabel(req.leave_type, ar)}</td>
                   <td className="p-3 text-xs">{req.start_date} → {req.end_date}</td>

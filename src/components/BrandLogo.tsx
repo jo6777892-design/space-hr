@@ -1,46 +1,34 @@
-import { useState } from 'react';
 import { BRAND } from '../config/brand';
 
 interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg';
+  /** false = the symbol only (S + orbit + star). */
   showText?: boolean;
+  /** 'auto' follows light / dark mode; 'onDark' always uses the white version (dark sidebar). */
+  tone?: 'auto' | 'onDark';
   className?: string;
 }
 
-export function BrandLogo({ size = 'md', showText = true, className = '' }: BrandLogoProps) {
-  const [imgError, setImgError] = useState(false);
+const base = `${import.meta.env.BASE_URL}brand/`;
 
-  const imgSizes = {
-    sm: 'h-7 w-auto',
-    md: 'h-9 w-auto',
-    lg: 'h-14 w-auto',
-  };
+export function BrandLogo({ size = 'md', showText = true, tone = 'auto', className = '' }: BrandLogoProps) {
+  const heights = showText
+    ? { sm: 'h-8', md: 'h-10', lg: 'h-16' }
+    : { sm: 'h-8', md: 'h-10', lg: 'h-14' };
+  const kind = showText ? 'logo' : 'mark';
+  const cls = `${heights[size]} w-auto object-contain select-none`;
 
-  if (BRAND.usePlaceholderBadge || imgError) {
+  if (tone === 'onDark') {
     return (
-      <div className={`inline-flex items-center gap-2.5 ${className}`}>
-        <div className="w-9 h-9 rounded-xl bg-charcoal-900 dark:bg-gold-500 text-gold-400 dark:text-charcoal-950 font-extrabold text-sm flex items-center justify-center border border-gold-500/40 shadow-sm shrink-0">
-          SH
-        </div>
-        {showText && (
-          <span className="font-extrabold tracking-tight text-charcoal-900 dark:text-silver-50">
-            SPACE <span className="text-gold-500">HR</span>
-          </span>
-        )}
-      </div>
+      <span className={`inline-flex items-center ${className}`}>
+        <img src={`${base}${kind}-dark.png`} alt={BRAND.appName} className={cls} draggable={false} />
+      </span>
     );
   }
-
   return (
-    <div className={`inline-flex items-center gap-2.5 ${className}`}>
-      <div className="bg-white rounded-xl px-2 py-1 border border-silver-200 dark:border-charcoal-700 shadow-sm inline-flex items-center">
-        <img
-          src={BRAND.logoUrl}
-          alt={BRAND.appName}
-          onError={() => setImgError(true)}
-          className={`${imgSizes[size]} object-contain select-none`}
-        />
-      </div>
-    </div>
+    <span className={`inline-flex items-center ${className}`}>
+      <img src={`${base}${kind}-light.png`} alt={BRAND.appName} className={`${cls} dark:hidden`} draggable={false} />
+      <img src={`${base}${kind}-dark.png`} alt={BRAND.appName} className={`${cls} hidden dark:block`} draggable={false} />
+    </span>
   );
 }

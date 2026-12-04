@@ -3,6 +3,8 @@ import { Link2, Plug, RefreshCw, Save, Send, Trash2, Users } from 'lucide-react'
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { Integration, IntegrationRun } from './database';
+import { useToastMessage } from './src/components/Toast';
+import { fmtDateTime } from './src/utils/format';
 
 const card = 'bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700';
 const input = 'px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 bg-white dark:bg-charcoal-800 text-sm w-full';
@@ -27,6 +29,7 @@ export function IntegrationsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [month, setMonth] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  useToastMessage(message);
 
   const load = async () => {
     const [{ data: i }, { data: r }] = await Promise.all([
@@ -105,9 +108,6 @@ export function IntegrationsPage() {
         </button>
       </div>
 
-      {message && (
-        <p className={`text-sm px-3 py-2 rounded-lg ${message.kind === 'ok' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>{message.text}</p>
-      )}
 
       {form && (
         <div className={`${card} p-5 space-y-3`}>
@@ -194,7 +194,7 @@ export function IntegrationsPage() {
                 <div className="text-xs text-silver-500" dir="ltr">{i.base_url}</div>
                 {i.last_status && (
                   <div className={`text-xs mt-1 ${i.last_status === 'success' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                    {i.last_message} {i.last_sync_at && `— ${new Date(i.last_sync_at).toLocaleString(ar ? 'ar-EG' : 'en-GB')}`}
+                    {i.last_message} {i.last_sync_at && `— ${fmtDateTime(i.last_sync_at, ar)}`}
                   </div>
                 )}
                 {!i.is_active && <div className="text-xs text-amber-600">{ar ? 'متوقف' : 'Inactive'}</div>}
@@ -226,7 +226,7 @@ export function IntegrationsPage() {
             <tbody className="divide-y divide-silver-100 dark:divide-charcoal-800">
               {runs.map((r) => (
                 <tr key={r.id}>
-                  <td className="py-1.5">{new Date(r.created_at).toLocaleString(ar ? 'ar-EG' : 'en-GB')}</td>
+                  <td className="py-1.5">{fmtDateTime(r.created_at, ar)}</td>
                   <td>{nameOf(r.integration_id)}</td>
                   <td>{actionLabel(r.action)}</td>
                   <td className={r.status === 'success' ? 'text-emerald-600' : 'text-rose-600'}>{r.message}</td>

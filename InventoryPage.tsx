@@ -15,6 +15,7 @@ import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { Branch, Employee } from './database';
 import { exportToExcelCsv } from './exportCsv';
+import { fmtDateTime, fmtNumber } from './src/utils/format';
 
 interface Warehouse {
   id: string;
@@ -288,7 +289,7 @@ export function InventoryPage() {
             { label: ar ? 'المخازن' : 'Warehouses', value: activeWarehouses.length, icon: <WarehouseIcon className="w-5 h-5" /> },
             {
               label: ar ? 'قيمة المخزون' : 'Stock value',
-              value: totalValue.toLocaleString(ar ? 'ar-EG' : 'en-US', { maximumFractionDigits: 0 }),
+              value: fmtNumber(totalValue, 0),
               icon: <Boxes className="w-5 h-5" />,
             },
             { label: ar ? 'تحت الحد الأدنى' : 'Low stock', value: lowStock.length, icon: <AlertTriangle className="w-5 h-5" />, warn: lowStock.length > 0 },
@@ -529,7 +530,7 @@ export function InventoryPage() {
               {movements.map((m) => (
                 <tr key={m.id}>
                   <td className="p-3 text-xs text-silver-500 whitespace-nowrap" dir="ltr">
-                    {new Date(m.created_at).toLocaleString(ar ? 'ar-EG' : 'en-GB')}
+                    {fmtDateTime(m.created_at, ar)}
                   </td>
                   <td className="p-3 text-xs">
                     <span className={`px-2 py-0.5 rounded-full font-semibold ${isInbound(m.movement_type) ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-gold-500/15 text-gold-700 dark:text-gold-300'}`}>
@@ -700,7 +701,7 @@ export function InventoryPage() {
                       {ar ? 'أصناف' : 'Items'}: <b>{lines.length}</b>
                     </span>
                     <span>
-                      {ar ? 'القيمة' : 'Value'}: <b>{value.toLocaleString(ar ? 'ar-EG' : 'en-US', { maximumFractionDigits: 0 })}</b>
+                      {ar ? 'القيمة' : 'Value'}: <b>{fmtNumber(value, 0)}</b>
                     </span>
                   </div>
                 </div>

@@ -3,6 +3,7 @@ import { Award, Plus, RefreshCw, Save, Target, Trash2, TrendingUp } from 'lucide
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { BonusBreakdownRow, BonusComponent, BonusKind, Branch, BranchSalesEntry, BranchSalesTarget } from './database';
+import { useToastMessage } from './src/components/Toast';
 
 const card = 'bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700';
 const input = 'px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 bg-white dark:bg-charcoal-800 text-sm';
@@ -53,6 +54,7 @@ export function SalesPage() {
   const [saleNotes, setSaleNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  useToastMessage(message);
 
   const showError = (err: { message?: string } | null) => {
     const raw = err?.message || 'Error';
@@ -193,9 +195,6 @@ export function SalesPage() {
         </div>
       </div>
 
-      {message && (
-        <div className={`p-3 rounded-lg text-sm ${message.kind === 'ok' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300' : 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300'}`}>{message.text}</div>
-      )}
 
       {!branchId ? (
         <div className={`${card} p-6 text-sm text-silver-500`}>{ar ? 'لا يوجد فرع مرتبط بحسابك.' : 'No branch is linked to your account.'}</div>

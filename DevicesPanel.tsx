@@ -3,6 +3,8 @@ import { Check, KeyRound, Smartphone, X } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { Profile, UserDevice } from './database';
+import { useToastMessage } from './src/components/Toast';
+import { fmtDateTime } from './src/utils/format';
 
 const card = 'bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700';
 
@@ -15,6 +17,7 @@ export function DevicesPanel() {
   const [devices, setDevices] = useState<UserDevice[]>([]);
   const [people, setPeople] = useState<Pick<Profile, 'id' | 'full_name' | 'role' | 'email'>[]>([]);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  useToastMessage(message);
   const [resetLink, setResetLink] = useState<{ name: string; link: string } | null>(null);
 
   const load = async () => {
@@ -80,9 +83,6 @@ export function DevicesPanel() {
         </p>
       </div>
 
-      {message && (
-        <p className={`text-sm px-3 py-2 rounded-lg ${message.kind === 'ok' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>{message.text}</p>
-      )}
 
       {pending.length > 0 && (
         <div className="space-y-2">
@@ -91,7 +91,7 @@ export function DevicesPanel() {
             <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-sm">
               <span>
                 <b>{nameOf(d.profile_id)}</b> — {d.device_label || (ar ? 'جهاز غير معروف' : 'Unknown device')}
-                <span className="text-xs text-silver-500 ms-2">{new Date(d.requested_at).toLocaleString(ar ? 'ar-EG' : 'en-GB')}</span>
+                <span className="text-xs text-silver-500 ms-2">{fmtDateTime(d.requested_at, ar)}</span>
               </span>
               <span className="flex gap-1">
                 <button type="button" onClick={() => review(d, 'approved')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs">
@@ -123,7 +123,7 @@ export function DevicesPanel() {
                 <tr key={p.id}>
                   <td className="py-2 font-medium">{p.full_name}</td>
                   <td>{d ? d.device_label || (ar ? 'جهاز' : 'Device') : <span className="text-silver-400">{ar ? 'لم يسجل بعد' : 'Not yet'}</span>}</td>
-                  <td className="text-xs text-silver-500">{d ? new Date(d.last_seen_at).toLocaleString(ar ? 'ar-EG' : 'en-GB') : '—'}</td>
+                  <td className="text-xs text-silver-500">{d ? fmtDateTime(d.last_seen_at, ar) : '—'}</td>
                   <td className="py-2">
                     <span className="flex flex-wrap gap-1">
                       {d && (

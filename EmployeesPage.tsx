@@ -4,6 +4,7 @@ import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { DevicesPanel } from './DevicesPanel';
 import { Branch, Department, Employee, Shift } from './database';
+import { Avatar, EmptyState } from './src/components/Feedback';
 
 type InvitationRow = { id: string; email: string; employee_id: string | null; accepted_at: string | null; role: string };
 type InviteResult = {
@@ -277,15 +278,15 @@ export function EmployeesPage() {
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="p-6 text-center text-slate-400">
-                    {t.common.noData}
+                  <td colSpan={6}>
+                    <EmptyState title={locale === 'ar' ? 'لسه مفيش موظفين' : 'No employees yet'} hint={locale === 'ar' ? 'أضف أول موظف من نموذج "إضافة موظف" تحت.' : 'Add your first employee with the form below.'} />
                   </td>
                 </tr>
               ) : (
                 filtered.map((emp) => (
-                  <tr key={emp.id} className="hover:bg-silver-50 dark:bg-charcoal-800">
+                  <tr key={emp.id} className="hover:bg-silver-50 dark:hover:bg-charcoal-800">
                     <td className="p-3 font-mono text-xs">{emp.employee_code}</td>
-                    <td className="p-3 font-medium text-charcoal-900 dark:text-white">{emp.full_name}</td>
+                    <td className="p-3 font-medium text-charcoal-900 dark:text-white"><span className="flex items-center gap-2.5"><Avatar name={emp.full_name} />{emp.full_name}</span></td>
                     <td className="p-3 text-silver-500 dark:text-silver-300">{emp.job_title}</td>
                     <td className="p-3 text-silver-500 dark:text-silver-300">
                       {departments.find((d) => d.id === emp.department_id)?.name || '—'}

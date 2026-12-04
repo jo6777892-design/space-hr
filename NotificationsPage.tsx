@@ -3,9 +3,12 @@ import { CheckCheck } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { NotificationItem } from './database';
+import { fmtDateTime } from './src/utils/format';
+import { EmptyState } from './src/components/Feedback';
+import { PushToggle } from './src/components/PushToggle';
 
 export function NotificationsPage({ onUpdated }: { onUpdated: () => void }) {
-  const { t, locale } = useAuth();
+  const { locale } = useAuth();
   const [items, setItems] = useState<NotificationItem[]>([]);
 
   const load = async () => {
@@ -27,9 +30,11 @@ export function NotificationsPage({ onUpdated }: { onUpdated: () => void }) {
   };
 
   return (
-    <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 divide-y divide-slate-100">
+    <div className="space-y-4">
+    <PushToggle compact />
+    <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 divide-y divide-slate-100 dark:divide-charcoal-800">
       {items.length === 0 ? (
-        <div className="p-6 text-center text-sm text-slate-400">{t.common.noData}</div>
+        <EmptyState title={locale === 'ar' ? 'مفيش إشعارات' : 'You are all caught up'} hint={locale === 'ar' ? 'أي جديد في الإجازات أو المرتبات هيوصلك هنا.' : 'Leave and payroll updates will appear here.'} />
       ) : (
         items.map((n) => (
           <div
@@ -40,7 +45,7 @@ export function NotificationsPage({ onUpdated }: { onUpdated: () => void }) {
               <h4 className="font-semibold text-sm text-charcoal-900 dark:text-white">{n.title}</h4>
               <p className="text-sm text-silver-500 dark:text-silver-300 mt-0.5">{n.body}</p>
               <span className="text-xs text-slate-400 mt-1 block">
-                {new Date(n.created_at).toLocaleString()}
+                {fmtDateTime(n.created_at, locale === 'ar')}
               </span>
             </div>
             {!n.is_read && (
@@ -56,6 +61,7 @@ export function NotificationsPage({ onUpdated }: { onUpdated: () => void }) {
           </div>
         ))
       )}
+    </div>
     </div>
   );
 }

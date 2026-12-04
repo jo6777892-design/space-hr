@@ -5,6 +5,8 @@ import { useAuth } from '../../AuthContext';
 import { useTheme } from '../hooks/useTheme';
 import { usePwaInstall } from '../hooks/usePwaInstall';
 import { CompanyBrandingSection } from '../branding/CompanyBrandingSection';
+import { EmployeeCard } from '../components/EmployeeCard';
+import { PushToggle } from '../components/PushToggle';
 
 export function ProfileSettingsPage() {
   const { profile, employee, locale, setLocale, refreshProfile, t } = useAuth();
@@ -58,6 +60,8 @@ export function ProfileSettingsPage() {
 
   return (
     <div className="max-w-3xl space-y-6">
+      <EmployeeCard />
+      <PushToggle />
       {err && <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-xs">{err}</div>}
       {msg && <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs">{msg}</div>}
 

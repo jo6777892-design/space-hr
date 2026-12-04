@@ -3,6 +3,7 @@ import { Check, Timer, X } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { Employee, OvertimeRequest } from './database';
+import { useToastMessage } from './src/components/Toast';
 
 const card = 'bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700';
 
@@ -16,6 +17,7 @@ export function OvertimePanel() {
   const [rows, setRows] = useState<OvertimeRequest[]>([]);
   const [employees, setEmployees] = useState<Pick<Employee, 'id' | 'full_name'>[]>([]);
   const [error, setError] = useState<string | null>(null);
+  useToastMessage(error);
 
   const load = async () => {
     const since = new Date(Date.now() - 62 * 86400000).toISOString().slice(0, 10);
@@ -45,7 +47,7 @@ export function OvertimePanel() {
   };
 
   const time = (v: string | null) =>
-    v ? new Date(v).toLocaleTimeString(ar ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz }) : '—';
+    v ? new Date(v).toLocaleTimeString(ar ? 'ar-EG-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz }) : '—';
   const hm = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
   const nameOf = (id: string) => employees.find((e) => e.id === id)?.full_name || '—';
 
@@ -77,7 +79,6 @@ export function OvertimePanel() {
             : 'Counted after the first 30 minutes past the shift end, at the base hourly rate, only once a manager approves.'}
         </p>
       </div>
-      {error && <p className="m-3 text-sm px-3 py-2 rounded-lg bg-rose-50 text-rose-800">{error}</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-silver-50 dark:bg-charcoal-800 text-silver-500">

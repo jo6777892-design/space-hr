@@ -3,6 +3,7 @@ import { Session } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { Branch, Company, Employee, Profile } from './database';
 import { Locale, translations } from './translations';
+import { disablePush } from './src/utils/push';
 
 interface AuthContextValue {
   session: Session | null;
@@ -201,6 +202,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     finishPasswordSetup();
+    // Stop pushes for this device so the next person who signs in here does not get them.
+    await disablePush().catch(() => undefined);
     await supabase.auth.signOut();
   };
 

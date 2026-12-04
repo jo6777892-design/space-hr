@@ -10,6 +10,8 @@ import {
   ScheduleChangeRequest,
   Shift,
 } from './database';
+import { useToastMessage } from './src/components/Toast';
+import { fmtDateTime } from './src/utils/format';
 
 type CellValue = { shift_id: string | null; is_day_off: boolean };
 type ProfileName = { id: string; full_name: string };
@@ -55,6 +57,7 @@ export function SchedulesPage() {
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  useToastMessage(message);
   const [showLog, setShowLog] = useState(false);
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
@@ -207,8 +210,8 @@ export function SchedulesPage() {
 
   const pending = requests.filter((r) => r.status === 'pending');
   const recent = requests.filter((r) => r.status !== 'pending').slice(0, 10);
-  const dayName = (d: Date) => d.toLocaleDateString(ar ? 'ar-EG' : 'en-GB', { weekday: 'short' });
-  const dayNum = (d: Date) => d.toLocaleDateString(ar ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'numeric' });
+  const dayName = (d: Date) => d.toLocaleDateString(ar ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'short' });
+  const dayNum = (d: Date) => d.toLocaleDateString(ar ? 'ar-EG-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'numeric' });
   const empName = (id: string) => employeeById[id]?.full_name || (ar ? 'موظف' : 'Employee');
   const statusBadge = (s: string) =>
     s === 'approved'
@@ -266,17 +269,6 @@ export function SchedulesPage() {
         </div>
       </div>
 
-      {message && (
-        <div
-          className={`p-3 rounded-xl text-xs font-medium border ${
-            message.type === 'ok'
-              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-              : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
-          }`}
-        >
-          {message.text}
-        </div>
-      )}
 
       {role === 'hr' && isApprover && (
         <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs">
@@ -416,7 +408,7 @@ export function SchedulesPage() {
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-semibold">{(r.requested_by && names[r.requested_by]) || (ar ? 'مستخدم' : 'User')}</span>
                 <span className="text-silver-500" dir="ltr">
-                  {new Date(r.created_at).toLocaleString(ar ? 'ar-EG' : 'en-GB')}
+                  {fmtDateTime(r.created_at, ar)}
                 </span>
               </div>
               {r.reason && <p className="text-xs text-silver-600 dark:text-silver-300">{r.reason}</p>}
@@ -493,7 +485,7 @@ export function SchedulesPage() {
               <div className="text-silver-500">
                 {ar ? 'طلب' : 'By'}: {(l.requested_by && names[l.requested_by]) || '—'} · {ar ? 'اعتمد' : 'Approved'}:{' '}
                 {(l.approved_by && names[l.approved_by]) || '—'} ·{' '}
-                <span dir="ltr">{new Date(l.created_at).toLocaleString(ar ? 'ar-EG' : 'en-GB')}</span>
+                <span dir="ltr">{fmtDateTime(l.created_at, ar)}</span>
               </div>
             </div>
           ))}

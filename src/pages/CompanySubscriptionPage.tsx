@@ -3,6 +3,7 @@ import { CreditCard, Users } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../AuthContext';
 import { CompanySubscription, SubscriptionPlan } from '../../database';
+import { fmtDate } from '../utils/format';
 
 export function CompanySubscriptionPage() {
   const { company, locale } = useAuth();
@@ -46,7 +47,7 @@ export function CompanySubscriptionPage() {
               <p className="text-xs text-silver-500">
                 {locale === 'ar' ? 'الحالة:' : 'Status:'}{' '}
                 <strong className="text-gold-600 dark:text-gold-400">{subscription?.status || 'trial'}</strong> •{' '}
-                {subscription?.ends_at ? new Date(subscription.ends_at).toLocaleDateString() : '-'}
+                {subscription?.ends_at ? fmtDate(subscription.ends_at, locale === 'ar') : '-'}
               </p>
             </div>
           </div>

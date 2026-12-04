@@ -57,7 +57,7 @@ export function CompanyBrandingSection() {
     () => (useDefault ? SPACE_DEFAULT_CSS_VARS : themeToCssVars(previewTheme)) as React.CSSProperties,
     [previewTheme, useDefault]
   );
-  const buttonContrast = contrastRatio(previewTheme.scale[500], '#0B0C0E');
+  const buttonContrast = contrastRatio(previewTheme.scale[500], '#0B1120');
   const linkContrast = contrastRatio(previewTheme.scale[600], '#FFFFFF');
 
   const dirty =

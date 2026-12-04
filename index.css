@@ -21,7 +21,7 @@
   }
 
   body {
-    font-family: 'Cairo', 'Inter', system-ui, -apple-system, sans-serif;
+    font-family: 'IBM Plex Sans Arabic', 'Inter', system-ui, -apple-system, sans-serif;
   }
 }
 
@@ -36,4 +36,20 @@
     padding: 0 !important;
     max-width: 100% !important;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Digits line up in tables and counters. */
+.tabular-nums,
+table {
+  font-variant-numeric: tabular-nums;
 }

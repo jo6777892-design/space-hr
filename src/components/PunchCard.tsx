@@ -3,6 +3,8 @@ import { CheckCircle2, Fingerprint } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../AuthContext';
 import { AttendanceLog } from '../../database';
+import { useToastMessage } from './Toast';
+import { fmtDuration } from '../utils/format';
 
 const friendlyError = (message: string, ar: boolean) => {
   if (!ar) return message;
@@ -33,7 +35,14 @@ export function PunchCard() {
   const [log, setLog] = useState<AttendanceLog | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [justPunched, setJustPunched] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  useToastMessage(message);
 
   const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
 
@@ -53,7 +62,7 @@ export function PunchCard() {
   if (!employee) return null;
 
   const time = (v: string | null) =>
-    v ? new Date(v).toLocaleTimeString(ar ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz }) : '—';
+    v ? new Date(v).toLocaleTimeString(ar ? 'ar-EG-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz }) : '—';
 
   const mode: 'in' | 'out' | 'done' = !log?.check_in ? 'in' : !log.check_out ? 'out' : 'done';
 
@@ -70,16 +79,19 @@ export function PunchCard() {
       setMessage({ kind: 'error', text: friendlyError(error.message, ar) });
       return;
     }
-    if (navigator.vibrate) navigator.vibrate(80);
+    if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
+    setJustPunched(true);
+    window.setTimeout(() => setJustPunched(false), 1600);
     setMessage({ kind: 'ok', text: mode === 'in' ? (ar ? 'تم تسجيل الحضور ✔' : 'Checked in ✔') : (ar ? 'تم تسجيل الانصراف ✔' : 'Checked out ✔') });
     load();
   };
 
   const label = mode === 'in' ? (ar ? 'ابصم حضور' : 'Punch in') : mode === 'out' ? (ar ? 'ابصم انصراف' : 'Punch out') : (ar ? 'تم البصم اليوم' : 'Done for today');
+  const worked = log?.check_in ? (log.check_out ? Date.parse(log.check_out) : now) - Date.parse(log.check_in) : 0;
   const color = mode === 'in' ? 'from-emerald-500 to-emerald-700' : mode === 'out' ? 'from-gold-500 to-amber-600' : 'from-silver-400 to-silver-500';
 
   return (
-    <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 p-5 flex flex-col items-center text-center gap-3">
+    <div id="punch-card" className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 p-5 flex flex-col items-center text-center gap-3 scroll-mt-24">
       <button
         type="button"
         onClick={punch}
@@ -87,19 +99,25 @@ export function PunchCard() {
         aria-label={label}
         className={`relative w-40 h-40 rounded-full bg-gradient-to-br ${color} text-white shadow-xl flex flex-col items-center justify-center gap-1 active:scale-95 transition disabled:opacity-80`}
       >
-        {mode === 'done' ? <CheckCircle2 className="w-14 h-14" /> : <Fingerprint className={`w-14 h-14 ${busy ? 'animate-pulse' : ''}`} />}
-        <span className="text-lg font-extrabold">{busy ? (ar ? 'جارٍ البصم...' : 'Punching...') : (ar ? 'ابصم' : 'Punch')}</span>
+        {mode !== 'done' && !busy && <span className={`absolute inset-0 rounded-full bg-gradient-to-br ${color} animate-punch-ring`} aria-hidden="true" />}
+        {justPunched || mode === 'done' ? (
+          <CheckCircle2 className={`relative w-14 h-14 ${justPunched ? 'animate-pop' : ''}`} />
+        ) : (
+          <Fingerprint className={`relative w-14 h-14 ${busy ? 'animate-pulse' : ''}`} />
+        )}
+        <span className="relative text-lg font-extrabold">{busy ? (ar ? 'جارٍ البصم...' : 'Punching...') : (ar ? 'ابصم' : 'Punch')}</span>
       </button>
       <div className="text-sm font-bold text-charcoal-900 dark:text-white">{label}</div>
+      {log?.check_in && (
+        <div className="px-3 py-1 rounded-full bg-silver-100 dark:bg-charcoal-800 text-xs font-semibold text-charcoal-800 dark:text-silver-100 tabular-nums">
+          {ar ? 'ساعات العمل النهارده: ' : 'Worked today: '}
+          <b className={mode === 'out' ? 'text-emerald-600 dark:text-emerald-400' : ''}>{fmtDuration(worked, ar)}</b>
+        </div>
+      )}
       <div className="flex gap-4 text-xs text-silver-500">
         <span>{ar ? 'الحضور' : 'In'}: <b className="text-charcoal-800 dark:text-silver-100">{time(log?.check_in ?? null)}</b></span>
         <span>{ar ? 'الانصراف' : 'Out'}: <b className="text-charcoal-800 dark:text-silver-100">{time(log?.check_out ?? null)}</b></span>
       </div>
-      {message && (
-        <p className={`text-sm px-3 py-2 rounded-lg w-full ${message.kind === 'ok' ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300'}`}>
-          {message.text}
-        </p>
-      )}
     </div>
   );
 }

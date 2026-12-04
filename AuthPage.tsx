@@ -6,13 +6,13 @@ import { BrandLogo } from './src/components/BrandLogo';
 import { useTheme } from './src/hooks/useTheme';
 import { SubscriptionPlan } from './database';
 
-type AuthTab = 'login' | 'register_company' | 'owner_setup';
+export type AuthTab = 'login' | 'register_company' | 'owner_setup';
 
-export function AuthPage() {
+export function AuthPage({ initialTab = 'login', onBack }: { initialTab?: AuthTab; onBack?: () => void } = {}) {
   const { session, profile, t, locale, setLocale, signOut, refreshProfile, linkError } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
-  const [tab, setTab] = useState<AuthTab>('login');
+  const [tab, setTab] = useState<AuthTab>(initialTab);
   const [setupCompleted, setSetupCompleted] = useState<boolean>(true);
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
 
@@ -223,7 +223,16 @@ export function AuthPage() {
 
   return (
     <div className="min-h-screen flex flex-col justify-center items-center bg-gradient-to-br from-silver-100 via-white to-silver-200 dark:from-charcoal-950 dark:via-charcoal-900 dark:to-charcoal-950 p-4">
-      <div className="w-full max-w-lg mb-4 flex items-center justify-between">
+      <div className="w-full max-w-lg mb-4 flex items-center justify-between gap-2">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-charcoal-800 border border-silver-200 dark:border-charcoal-700 text-xs font-semibold shadow-xs"
+          >
+            {locale === 'ar' ? '→ عن المنصة' : '← About'}
+          </button>
+        )}
         <button
           type="button"
           onClick={toggleTheme}
@@ -245,7 +254,7 @@ export function AuthPage() {
       <div className="w-full max-w-lg bg-white dark:bg-charcoal-900 rounded-3xl border border-silver-200 dark:border-charcoal-700 shadow-2xl overflow-hidden">
         <div className="bg-charcoal-900 text-white px-6 py-6 text-center border-b border-charcoal-700">
           <div className="flex justify-center mb-3">
-            <BrandLogo size="lg" />
+            <BrandLogo size="lg" tone="onDark" />
           </div>
           <p className="text-xs text-silver-300">{t.auth.loginSubtitle}</p>
         </div>

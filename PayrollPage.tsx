@@ -5,6 +5,7 @@ import { useAuth } from './AuthContext';
 import { exportToExcelCsv } from './exportCsv';
 import { AdvancesPanel } from './AdvancesPanel';
 import { BankAccountsPanel } from './BankAccountsPanel';
+import { useToastMessage } from './src/components/Toast';
 import {
   AdjustmentType,
   Employee,
@@ -15,27 +16,30 @@ import {
   PayrollRun,
   PayrollStatus,
 } from './database';
+import { fmtDate, fmtMoney, fmtNumber } from './src/utils/format';
+import { EmptyState } from './src/components/Feedback';
+import { PayslipData, printPayslip, shareSummaryOnWhatsApp } from './src/utils/payslip';
+import { useCompanyBranding } from './src/branding/CompanyBrandingContext';
+import { FileDown, Share2 } from 'lucide-react';
 
 const card = 'bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700';
 const input = 'px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 bg-white dark:bg-charcoal-800 text-sm';
 
 export function PayrollPage() {
-  const { profile, company, t, locale } = useAuth();
+  const { profile, company, employee: myEmployee, branch: myBranch, t, locale } = useAuth();
+  const { logoUrl: companyLogoUrl } = useCompanyBranding();
   const ar = locale === 'ar';
   const canManage = profile?.role === 'hr' || profile?.role === 'accountant';
 
-  const money = (value: number | null | undefined) =>
-    new Intl.NumberFormat(ar ? 'ar-EG' : 'en-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 2 }).format(
-      Number(value || 0)
-    );
-  const num = (value: number | null | undefined) =>
-    new Intl.NumberFormat(ar ? 'ar-EG' : 'en-EG', { maximumFractionDigits: 2 }).format(Number(value || 0));
+  const money = (value: number | null | undefined) => fmtMoney(Number(value || 0), ar);
+  const num = (value: number | null | undefined) => fmtNumber(Number(value || 0));
 
   const now = new Date();
   const [period, setPeriod] = useState({ year: now.getFullYear(), month: now.getMonth() + 1 });
   const [calc, setCalc] = useState<PayrollCalcRow[]>([]);
   const [calcLoading, setCalcLoading] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  useToastMessage(message);
 
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [salaries, setSalaries] = useState<Record<string, EmployeeCompensation>>({});
@@ -234,22 +238,47 @@ export function PayrollPage() {
     </div>
   );
 
-  const banner = message && (
-    <p
-      role="status"
-      className={`text-sm px-3 py-2 rounded-lg ${
-        message.kind === 'ok'
-          ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
-          : 'bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
-      }`}
-    >
-      {message.text}
-    </p>
-  );
+  const banner = null;
 
   // ------------------------------------------------------------ employee: own payslip
+  const periodLabel = new Date(period.year, period.month - 1, 15).toLocaleDateString(ar ? 'ar-EG-u-nu-latn' : 'en-GB', { month: 'long', year: 'numeric' });
+  const buildSlip = (me: PayrollCalcRow): PayslipData => {
+    const emp = employees.find((e) => e.id === me.employee_id);
+    const mine = me.employee_id === myEmployee?.id;
+    return {
+      ar,
+      companyName: company?.name || '',
+      logoUrl: companyLogoUrl,
+      employeeName: me.full_name,
+      employeeCode: me.employee_code,
+      jobTitle: emp?.job_title || (mine ? myEmployee?.job_title : null),
+      branchName: mine ? myBranch?.name : null,
+      periodLabel,
+      earnings: [
+        [ar ? 'الراتب الأساسي' : 'Base salary', money(me.base_salary)],
+        [ar ? 'أيام العمل' : 'Working days', num(me.working_days)],
+        [ar ? 'الساعات المحتسبة' : 'Hours counted', num(me.worked_hours)],
+        [ar ? 'إجازات مدفوعة (يوم)' : 'Paid leave days', num(me.leave_days)],
+        [ar ? 'عمل إضافي' : 'Overtime', money(me.overtime_amount)],
+        [ar ? 'البونص الشهري' : 'Monthly bonus', money(me.target_bonus)],
+        [ar ? 'مكافآت' : 'Bonuses', money(me.bonuses)],
+      ],
+      deductions: [
+        [ar ? 'نقص ساعات' : 'Short hours', money(me.short_hours_deduction)],
+        [ar ? 'غياب' : 'Absence', money(me.absence_deduction)],
+        [ar ? 'تأخير / بصمة ناقصة' : 'Late / missing punch', money(me.violation_deduction)],
+        [ar ? 'سلفة' : 'Advance', money(me.advance_deduction)],
+        [ar ? 'جزاءات' : 'Penalties', money(me.penalties)],
+        [ar ? 'استقطاعات أخرى' : 'Other deductions', money(me.manual_deductions)],
+      ],
+      net: money(me.net_salary),
+      note: ar ? 'القيمة النهائية بعد اعتماد المحاسب.' : 'Final after the accountant approves.',
+    };
+  };
+
   if (!canManage) {
     const me = calc[0];
+    const slip = () => (me ? buildSlip(me) : null);
     const line = (label: string, value: React.ReactNode, tone = '') => (
       <div className="flex items-center justify-between py-2 border-b border-silver-100 dark:border-charcoal-800 text-sm">
         <span className="text-silver-600 dark:text-silver-300">{label}</span>
@@ -267,13 +296,25 @@ export function PayrollPage() {
                 : 'Live estimate from attendance and schedule so far. Final after the accountant approves.'}
             </p>
           </div>
-          {periodPicker}
+          <div className="flex flex-wrap items-end gap-2">
+            {periodPicker}
+            {me && (
+              <>
+                <button type="button" onClick={() => { const d = slip(); if (d) printPayslip(d); }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-charcoal-900 dark:bg-gold-500 text-white dark:text-charcoal-950 text-sm font-bold">
+                  <FileDown className="w-4 h-4" />{ar ? 'تحميل PDF' : 'Download PDF'}
+                </button>
+                <button type="button" onClick={() => { const d = slip(); if (d) shareSummaryOnWhatsApp(d); }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-sm font-bold">
+                  <Share2 className="w-4 h-4" />WhatsApp
+                </button>
+              </>
+            )}
+          </div>
         </div>
         {banner}
         {calcLoading ? (
           <p className="text-sm text-silver-500">{t.common.loading}</p>
         ) : !me ? (
-          <div className={`${card} p-6 text-sm text-silver-500`}>{t.common.noData}</div>
+          <div className={card}><EmptyState title={ar ? 'لسه مفيش كشف مرتب للشهر ده' : 'No payslip for this month yet'} hint={ar ? 'هيظهر هنا أول ما المحاسب يحسب المرتبات.' : 'It appears once payroll is calculated.'} /></div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className={`${card} p-4`}>
@@ -350,7 +391,7 @@ export function PayrollPage() {
               <tbody className="divide-y divide-silver-100 dark:divide-charcoal-800">
                 {items.map((i) => (
                   <tr key={i.id}>
-                    <td className="p-3">{new Date(i.created_at).toLocaleDateString(ar ? 'ar-EG' : 'en-GB')}</td>
+                    <td className="p-3">{fmtDate(i.created_at, ar)}</td>
                     <td className="p-3">{money(i.base_salary)}</td>
                     <td className="p-3 text-rose-700">{money(Number(i.total_deductions) + Number(i.total_penalties))}</td>
                     <td className="p-3 font-bold">{money(i.net_salary)}</td>
@@ -443,12 +484,15 @@ export function PayrollPage() {
               {calcLoading ? (
                 <tr><td colSpan={11} className="p-6 text-center text-silver-400">{t.common.loading}</td></tr>
               ) : calc.length === 0 ? (
-                <tr><td colSpan={11} className="p-6 text-center text-silver-400">{t.common.noData}</td></tr>
+                <tr><td colSpan={11}><EmptyState title={ar ? 'مفيش بيانات مرتبات' : 'No payroll data'} hint={ar ? 'اضغط "احسب" لحساب مرتبات الشهر.' : 'Press Calculate to compute this month.'} /></td></tr>
               ) : (
                 calc.map((r) => (
                   <tr key={r.employee_id}>
                     <td className="p-2 font-medium">
-                      {r.full_name}
+                      <div className="flex items-center gap-1.5">
+                        {r.full_name}
+                        <button type="button" onClick={() => printPayslip(buildSlip(r))} title={ar ? 'كشف مرتب PDF' : 'Payslip PDF'} className="p-1 rounded-md text-gold-600 hover:bg-gold-500/10"><FileDown className="w-3.5 h-3.5" /></button>
+                      </div>
                       <div className="text-[11px] text-silver-400">{r.employee_code}</div>
                     </td>
                     <td className="p-2">

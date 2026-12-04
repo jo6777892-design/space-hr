@@ -3,6 +3,8 @@ import { Banknote, Check, X } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { Employee, SalaryAdvance } from './database';
+import { useToastMessage } from './src/components/Toast';
+import { fmtDate } from './src/utils/format';
 
 const card = 'bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700';
 const input = 'px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 bg-white dark:bg-charcoal-800 text-sm';
@@ -33,6 +35,7 @@ export function AdvancesPanel() {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  useToastMessage(message);
   const [, setTick] = useState(0);
 
   const showError = (raw: string) => {
@@ -123,9 +126,6 @@ export function AdvancesPanel() {
         </p>
       </div>
 
-      {message && (
-        <p className={`m-3 text-sm px-3 py-2 rounded-lg ${message.kind === 'ok' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>{message.text}</p>
-      )}
 
       {canRequest && (
         <div className="p-4 flex flex-wrap items-end gap-2 border-b border-silver-100 dark:border-charcoal-800">
@@ -161,7 +161,7 @@ export function AdvancesPanel() {
                     {isStaff && <td className="p-3 font-medium">{nameOf(r.employee_id)}</td>}
                     <td className="p-3 font-semibold">{money(r.amount)}</td>
                     <td className="p-3 text-silver-500">{r.reason || '—'}</td>
-                    <td className="p-3">{new Date(r.requested_at).toLocaleDateString(ar ? 'ar-EG' : 'en-GB')}</td>
+                    <td className="p-3">{fmtDate(r.requested_at, ar)}</td>
                     <td className="p-3">
                       {chip(r.status)}
                       {r.status === 'pending' && <div className="text-[11px] text-amber-600 mt-1">{remaining(r.expires_at)}</div>}

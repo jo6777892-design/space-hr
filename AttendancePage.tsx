@@ -5,6 +5,8 @@ import { useAuth } from './AuthContext';
 import { AttendanceLog, AttendanceStatus, Employee } from './database';
 import { OvertimePanel } from './OvertimePanel';
 import { BranchLocationPanel } from './BranchLocationPanel';
+import { fmtTime } from './src/utils/format';
+import { EmptyState } from './src/components/Feedback';
 
 export function AttendancePage() {
   const { profile, company, branch, employee, t, locale } = useAuth();
@@ -249,22 +251,22 @@ export function AttendancePage() {
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="p-6 text-center text-slate-400">
-                    {t.common.noData}
+                  <td colSpan={6}>
+                    <EmptyState title={locale === 'ar' ? 'مفيش سجلات حضور في الفترة دي' : 'No attendance records for this period'} hint={locale === 'ar' ? 'أول ما حد يبصم هيظهر هنا.' : 'Punches will show up here.'} />
                   </td>
                 </tr>
               ) : (
                 filtered.map((log) => (
-                  <tr key={log.id} className="hover:bg-silver-50 dark:bg-charcoal-800">
+                  <tr key={log.id} className="hover:bg-silver-50 dark:hover:bg-charcoal-800">
                     <td className="p-3 font-medium">
                       {employees.find((e) => e.id === log.employee_id)?.full_name || '—'}
                     </td>
                     <td className="p-3">{log.work_date}</td>
                     <td className="p-3 text-xs">
-                      {log.check_in ? new Date(log.check_in).toLocaleTimeString() : '—'}
+                      {log.check_in ? fmtTime(log.check_in, locale === 'ar') : '—'}
                     </td>
                     <td className="p-3 text-xs">
-                      {log.check_out ? new Date(log.check_out).toLocaleTimeString() : '—'}
+                      {log.check_out ? fmtTime(log.check_out, locale === 'ar') : '—'}
                     </td>
                     <td className="p-3">{log.late_minutes}</td>
                     <td className="p-3">
