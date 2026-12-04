@@ -254,11 +254,46 @@ export interface PayrollCalcRow {
   violation_deduction: number;
   not_employed_days: number;
   not_employed_deduction: number;
+  overtime_hours: number;
+  overtime_pending_hours: number;
+  overtime_amount: number;
   bonuses: number;
   penalties: number;
   manual_deductions: number;
   total_deductions: number;
   net_salary: number;
+}
+
+export interface OvertimeRequest {
+  id: string;
+  company_id: string;
+  employee_id: string;
+  work_date: string;
+  shift_end: string;
+  check_out: string | null;
+  total_minutes: number;
+  payable_minutes: number;
+  status: 'pending' | 'approved' | 'rejected' | 'void';
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  created_at: string;
+}
+
+export interface BranchLocationChange {
+  id: string;
+  company_id: string;
+  branch_id: string;
+  lat: number;
+  lng: number;
+  radius_m: number;
+  reason: string | null;
+  requested_by: string | null;
+  status: 'applied' | 'pending' | 'approved' | 'rejected';
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  created_at: string;
 }
 
 export type ViolationType = 'late' | 'missing_punch' | 'absence';
@@ -290,6 +325,10 @@ export interface PayrollPolicy {
   absence_penalty_days: number;
   deduct_short_hours: boolean;
   weekend_days: number[];
+  overtime_enabled: boolean;
+  overtime_threshold_minutes: number;
+  overtime_rate: number;
+  overtime_max_hours: number;
 }
 
 export interface NotificationItem {

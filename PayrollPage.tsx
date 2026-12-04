@@ -170,6 +170,8 @@ export function PayrollPage() {
         ar ? 'إنذارات' : 'Warnings',
         ar ? 'خصم المخالفات (أيام)' : 'Violation days',
         ar ? 'خصم المخالفات' : 'Violation deduction',
+        ar ? 'ساعات إضافي معتمدة' : 'Overtime h',
+        ar ? 'قيمة الإضافي' : 'Overtime amount',
         ar ? 'مكافآت' : 'Bonuses',
         ar ? 'جزاءات' : 'Penalties',
         ar ? 'استقطاعات يدوية' : 'Manual deductions',
@@ -179,7 +181,7 @@ export function PayrollPage() {
       calc.map((r) => [
         r.employee_code, r.full_name, r.base_salary, r.working_days, r.daily_rate, r.scheduled_hours, r.worked_hours,
         r.short_hours_deduction, r.absence_days, r.absence_deduction, r.warnings_count, r.violation_deduction_days,
-        r.violation_deduction, r.bonuses, r.penalties, r.manual_deductions, r.total_deductions, r.net_salary,
+        r.violation_deduction, r.overtime_hours, r.overtime_amount, r.bonuses, r.penalties, r.manual_deductions, r.total_deductions, r.net_salary,
       ])
     );
   };
@@ -267,6 +269,13 @@ export function PayrollPage() {
               {line(ar ? 'الساعات المطلوبة حتى الآن' : 'Scheduled hours so far', num(me.scheduled_hours))}
               {line(ar ? 'الساعات المحتسبة من بداية الشيفت' : 'Hours counted from shift start', num(me.worked_hours))}
               {line(ar ? 'أيام إجازة معتمدة (مدفوعة)' : 'Approved leave days (paid)', num(me.leave_days))}
+              {line(
+                ar ? `عمل إضافي معتمد (${num(me.overtime_hours)} ساعة)` : `Approved overtime (${num(me.overtime_hours)} h)`,
+                money(me.overtime_amount),
+                'text-emerald-700 dark:text-emerald-400'
+              )}
+              {Number(me.overtime_pending_hours) > 0 &&
+                line(ar ? 'إضافي بانتظار موافقة المدير' : 'Overtime awaiting approval', `${num(me.overtime_pending_hours)} ${ar ? 'ساعة' : 'h'}`, 'text-amber-600')}
               {line(ar ? 'مكافآت' : 'Bonuses', money(me.bonuses), 'text-emerald-700 dark:text-emerald-400')}
             </div>
             <div className={`${card} p-4`}>
@@ -400,6 +409,7 @@ export function PayrollPage() {
                 <th className="p-2 text-start">{ar ? 'نقص الساعات' : 'Short hours'}</th>
                 <th className="p-2 text-start">{ar ? 'غياب X' : 'Absence X'}</th>
                 <th className="p-2 text-start">{ar ? 'إنذارات / خصم مخالفات' : 'Warnings / violations'}</th>
+                <th className="p-2 text-start">{ar ? 'إضافي معتمد' : 'Overtime'}</th>
                 <th className="p-2 text-start">{ar ? 'مكافآت' : 'Bonuses'}</th>
                 <th className="p-2 text-start">{ar ? 'جزاءات واستقطاعات' : 'Penalties & other'}</th>
                 <th className="p-2 text-start">{ar ? 'الصافي' : 'Net'}</th>
@@ -407,9 +417,9 @@ export function PayrollPage() {
             </thead>
             <tbody className="divide-y divide-silver-100 dark:divide-charcoal-800">
               {calcLoading ? (
-                <tr><td colSpan={10} className="p-6 text-center text-silver-400">{t.common.loading}</td></tr>
+                <tr><td colSpan={11} className="p-6 text-center text-silver-400">{t.common.loading}</td></tr>
               ) : calc.length === 0 ? (
-                <tr><td colSpan={10} className="p-6 text-center text-silver-400">{t.common.noData}</td></tr>
+                <tr><td colSpan={11} className="p-6 text-center text-silver-400">{t.common.noData}</td></tr>
               ) : (
                 calc.map((r) => (
                   <tr key={r.employee_id}>
@@ -430,6 +440,12 @@ export function PayrollPage() {
                       <span className="text-amber-700">{num(r.warnings_count)}</span>
                       {Number(r.violation_deduction_days) > 0 && (
                         <span className="text-rose-700"> / {num(r.violation_deduction_days)} {ar ? 'يوم' : 'd'} = {money(r.violation_deduction)}</span>
+                      )}
+                    </td>
+                    <td className="p-2 text-emerald-700">
+                      {Number(r.overtime_hours) > 0 ? <>{num(r.overtime_hours)} {ar ? 'س' : 'h'} = {money(r.overtime_amount)}</> : '—'}
+                      {Number(r.overtime_pending_hours) > 0 && (
+                        <div className="text-[11px] text-amber-600">{ar ? `${num(r.overtime_pending_hours)} س بانتظار الموافقة` : `${num(r.overtime_pending_hours)} h pending`}</div>
                       )}
                     </td>
                     <td className="p-2 text-emerald-700">{money(r.bonuses)}</td>

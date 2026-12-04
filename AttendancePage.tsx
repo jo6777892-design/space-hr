@@ -3,6 +3,8 @@ import { LogIn, LogOut } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { AttendanceLog, AttendanceStatus, Employee } from './database';
+import { OvertimePanel } from './OvertimePanel';
+import { BranchLocationPanel } from './BranchLocationPanel';
 
 export function AttendancePage() {
   const { profile, company, branch, employee, t, locale } = useAuth();
@@ -33,43 +35,48 @@ export function AttendancePage() {
     loadData();
   }, []);
 
+  const [punching, setPunching] = useState(false);
+  const canSetLocation = profile?.role === 'hr' || profile?.role === 'manager' || profile?.role === 'accountant';
+
+  // Always ask for the position: the server decides whether the branch requires it.
   const getCoords = (): Promise<{ lat: number | null; lng: number | null }> =>
     new Promise((resolve) => {
       if (!navigator.geolocation) return resolve({ lat: null, lng: null });
       navigator.geolocation.getCurrentPosition(
         (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
         () => resolve({ lat: null, lng: null }),
-        { enableHighAccuracy: true, timeout: 6000 }
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
       );
     });
 
-  const handleCheckIn = async () => {
-    if (!company || !employee) return;
-    const coords = branch?.require_geofence ? await getCoords() : { lat: null, lng: null };
-    const { error } = await supabase.rpc('employee_check_in', {
-      p_lat: coords.lat,
-      p_lng: coords.lng,
-    });
-    if (error) {
-      window.alert(locale === 'ar' ? `تعذر تسجيل الحضور: ${error.message}` : `Check-in failed: ${error.message}`);
-      return;
-    }
-    await loadData();
+  const friendlyError = (message: string) => {
+    if (locale !== 'ar') return message;
+    const away = message.match(/geofence \((\d+)m away\)/);
+    if (away) return `أنت خارج نطاق الفرع (على بعد ${away[1]} متر). اقترب من مكان العمل وحاول مرة أخرى.`;
+    if (message.includes('Location permission')) return 'يجب السماح للتطبيق بالوصول إلى موقعك لتسجيل البصمة في هذا الفرع.';
+    if (message.includes('No open check-in')) return 'لا يوجد تسجيل حضور مفتوح، أو تم تسجيل الانصراف بالفعل.';
+    return message;
   };
 
-  const handleCheckOut = async () => {
-    if (!employee) return;
-    const coords = branch?.require_geofence ? await getCoords() : { lat: null, lng: null };
-    const { error } = await supabase.rpc('employee_check_out', {
-      p_lat: coords.lat,
-      p_lng: coords.lng,
-    });
+  const punch = async (kind: 'in' | 'out') => {
+    if (!company || !employee || punching) return;
+    setPunching(true);
+    const coords = await getCoords();
+    const { error } = kind === 'in'
+      ? await supabase.rpc('employee_check_in', { p_lat: coords.lat, p_lng: coords.lng })
+      : await supabase.rpc('employee_check_out', { p_lat: coords.lat, p_lng: coords.lng });
+    setPunching(false);
     if (error) {
-      window.alert(locale === 'ar' ? `تعذر تسجيل الانصراف: ${error.message}` : `Check-out failed: ${error.message}`);
+      const prefix = locale === 'ar'
+        ? kind === 'in' ? 'تعذر تسجيل الحضور: ' : 'تعذر تسجيل الانصراف: '
+        : kind === 'in' ? 'Check-in failed: ' : 'Check-out failed: ';
+      window.alert(prefix + friendlyError(error.message));
       return;
     }
     await loadData();
   };
+  const handleCheckIn = () => punch('in');
+  const handleCheckOut = () => punch('out');
 
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,8 +122,19 @@ export function AttendancePage() {
             <LogOut className="w-4 h-4" />
             {locale === 'ar' ? 'تسجيل انصراف' : 'Check Out'}
           </button>
+          {punching && <span className="text-xs text-silver-500">{locale === 'ar' ? 'جارٍ تحديد موقعك...' : 'Getting your location...'}</span>}
+          {branch?.require_geofence && (
+            <span className="text-xs text-silver-500">
+              {locale === 'ar'
+                ? `البصمة مسموحة داخل نطاق ${branch.geofence_radius_m} متر من الفرع فقط.`
+                : `Check-in only within ${branch.geofence_radius_m} m of the branch.`}
+            </span>
+          )}
         </div>
       )}
+
+      <OvertimePanel />
+      {canSetLocation && <BranchLocationPanel />}
 
       {isHrOrManager && (
         <form

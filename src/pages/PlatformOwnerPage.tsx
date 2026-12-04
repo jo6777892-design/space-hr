@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Building2, Check, CreditCard, FileText, Plus, ShieldAlert, X } from 'lucide-react';
+import { Building2, Check, CreditCard, FileText, MapPin, Plus, ShieldAlert, X } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../AuthContext';
-import { AuditLog, Company, CompanyRegistrationRequest, SubscriptionPlan } from '../../database';
+import { AuditLog, BranchLocationChange, Company, CompanyRegistrationRequest, SubscriptionPlan } from '../../database';
 
-type OwnerTab = 'companies' | 'requests' | 'plans' | 'audit';
+type OwnerTab = 'companies' | 'requests' | 'locations' | 'plans' | 'audit';
 
 export function PlatformOwnerPage() {
   const { locale } = useAuth();
@@ -16,6 +16,8 @@ export function PlatformOwnerPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activationLink, setActivationLink] = useState<string | null>(null);
+  const [locationRequests, setLocationRequests] = useState<BranchLocationChange[]>([]);
+  const [branchNames, setBranchNames] = useState<Record<string, string>>({});
 
   // New Plan Form
   const [planCode, setPlanCode] = useState('');
@@ -27,12 +29,20 @@ export function PlatformOwnerPage() {
   const [maxBranches, setMaxBranches] = useState('3');
 
   const loadAll = async () => {
-    const [compRes, reqRes, planRes, auditRes] = await Promise.all([
+    const [compRes, reqRes, planRes, auditRes, locRes, brRes] = await Promise.all([
       supabase.from('companies').select('*').order('created_at', { ascending: false }),
       supabase.from('company_registration_requests').select('*').order('created_at', { ascending: false }),
       supabase.from('subscription_plans').select('*').order('sort_order'),
       supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(100),
+      supabase.from('branch_location_changes').select('*').neq('status', 'applied').order('created_at', { ascending: false }).limit(100),
+      supabase.from('branches').select('id, name'),
     ]);
+    if (locRes.data) setLocationRequests(locRes.data as BranchLocationChange[]);
+    if (brRes.data) {
+      const names: Record<string, string> = {};
+      (brRes.data as { id: string; name: string }[]).forEach((b) => (names[b.id] = b.name));
+      setBranchNames(names);
+    }
     if (compRes.data) setCompanies(compRes.data as Company[]);
     if (reqRes.data) setRequests(reqRes.data as CompanyRegistrationRequest[]);
     if (planRes.data) setPlans(planRes.data as SubscriptionPlan[]);
@@ -102,6 +112,24 @@ export function PlatformOwnerPage() {
     await loadAll();
   };
 
+  const reviewLocation = async (id: string, decision: 'approved' | 'rejected') => {
+    setError(null);
+    setMessage(null);
+    const notes = decision === 'rejected' ? window.prompt(locale === 'ar' ? 'سبب الرفض (اختياري):' : 'Reason (optional):') : null;
+    const { error: rpcErr } = await supabase.rpc('review_branch_location_change', {
+      p_request_id: id,
+      p_decision: decision,
+      p_notes: notes || null,
+    });
+    if (rpcErr) setError(rpcErr.message);
+    else setMessage(decision === 'approved'
+      ? locale === 'ar' ? 'تمت الموافقة وتحديث موقع البصمة للفرع.' : 'Approved; branch location updated.'
+      : locale === 'ar' ? 'تم رفض الطلب.' : 'Request rejected.');
+    await loadAll();
+  };
+
+  const pendingLocations = locationRequests.filter((r) => r.status === 'pending').length;
+
   const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -133,6 +161,7 @@ export function PlatformOwnerPage() {
         {[
           { key: 'companies' as OwnerTab, label: locale === 'ar' ? 'الشركات' : 'Companies', icon: <Building2 className="w-4 h-4" /> },
           { key: 'requests' as OwnerTab, label: locale === 'ar' ? 'طلبات التسجيل' : 'Registration Requests', icon: <FileText className="w-4 h-4" /> },
+          { key: 'locations' as OwnerTab, label: (locale === 'ar' ? 'طلبات موقع البصمة' : 'Location Requests') + (pendingLocations ? ` (${pendingLocations})` : ''), icon: <MapPin className="w-4 h-4" /> },
           { key: 'plans' as OwnerTab, label: locale === 'ar' ? 'الباقات والخطط' : 'Subscription Plans', icon: <CreditCard className="w-4 h-4" /> },
           { key: 'audit' as OwnerTab, label: locale === 'ar' ? 'سجل العمليات (Audit)' : 'Audit Logs', icon: <ShieldAlert className="w-4 h-4" /> },
         ].map((item) => (
@@ -300,6 +329,64 @@ export function PlatformOwnerPage() {
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {tab === 'locations' && (
+        <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 overflow-x-auto">
+          <div className="p-4 border-b border-silver-200 dark:border-charcoal-700 text-xs text-silver-500">
+            {locale === 'ar'
+              ? 'كل فرع يمكنه تحديد موقع البصمة 3 مرات. الطلبات هنا تجاوزت هذا الحد وتحتاج قرارك.'
+              : 'Each branch may set its check-in location 3 times. These requests exceed the limit.'}
+          </div>
+          <table className="w-full text-sm text-start">
+            <thead className="bg-silver-50 dark:bg-charcoal-800 text-xs text-silver-500">
+              <tr>
+                <th className="p-3 text-start">{locale === 'ar' ? 'الشركة / الفرع' : 'Company / branch'}</th>
+                <th className="p-3 text-start">{locale === 'ar' ? 'الموقع الجديد' : 'New location'}</th>
+                <th className="p-3 text-start">{locale === 'ar' ? 'السبب' : 'Reason'}</th>
+                <th className="p-3 text-start">{locale === 'ar' ? 'الحالة' : 'Status'}</th>
+                <th className="p-3 text-start">{locale === 'ar' ? 'الإجراء' : 'Action'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-silver-200 dark:divide-charcoal-700">
+              {locationRequests.length === 0 ? (
+                <tr><td colSpan={5} className="p-6 text-center text-silver-400">{locale === 'ar' ? 'لا توجد طلبات.' : 'No requests.'}</td></tr>
+              ) : (
+                locationRequests.map((r) => (
+                  <tr key={r.id}>
+                    <td className="p-3">
+                      <div className="font-semibold">{companies.find((c) => c.id === r.company_id)?.name || '—'}</div>
+                      <div className="text-xs text-silver-500">{branchNames[r.branch_id] || '—'}</div>
+                    </td>
+                    <td className="p-3 text-xs">
+                      <a className="text-gold-600 underline" target="_blank" rel="noopener noreferrer"
+                         href={`https://www.google.com/maps?q=${r.lat},${r.lng}`}>
+                        {r.lat.toFixed(5)}, {r.lng.toFixed(5)}
+                      </a>
+                      <div className="text-silver-500">{locale === 'ar' ? `نطاق ${r.radius_m} متر` : `${r.radius_m} m radius`}</div>
+                    </td>
+                    <td className="p-3 text-xs">{r.reason}</td>
+                    <td className="p-3 text-xs">{r.status}</td>
+                    <td className="p-3">
+                      {r.status === 'pending' && (
+                        <div className="flex gap-1">
+                          <button type="button" onClick={() => reviewLocation(r.id, 'approved')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs">
+                            <Check className="w-3.5 h-3.5" /> {locale === 'ar' ? 'موافقة' : 'Approve'}
+                          </button>
+                          <button type="button" onClick={() => reviewLocation(r.id, 'rejected')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-300 text-rose-700 text-xs">
+                            <X className="w-3.5 h-3.5" /> {locale === 'ar' ? 'رفض' : 'Reject'}
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       )}
 

@@ -133,6 +133,10 @@ export function ViolationsPage() {
       absence_penalty_days: Number(rest.absence_penalty_days),
       deduct_short_hours: rest.deduct_short_hours,
       weekend_days: rest.weekend_days,
+      overtime_enabled: rest.overtime_enabled,
+      overtime_threshold_minutes: Number(rest.overtime_threshold_minutes),
+      overtime_rate: Number(rest.overtime_rate),
+      overtime_max_hours: Number(rest.overtime_max_hours),
     };
     const { error } = await supabase.from('payroll_policies').update(payload).eq('company_id', company_id);
     setMessage(error ? { kind: 'error', text: error.message } : { kind: 'ok', text: ar ? 'تم حفظ لائحة الجزاءات.' : 'Policy saved.' });
@@ -336,6 +340,9 @@ export function ViolationsPage() {
                 ['missing_punch_warning_limit', ar ? 'عدد إنذارات البصمة' : 'Missing-punch warnings', 1],
                 ['repeat_penalty_days', ar ? 'خصم التكرار (يوم)' : 'Repeat penalty (days)', 0.25],
                 ['absence_penalty_days', ar ? 'خصم الغياب بدون إذن (يوم)' : 'Absence penalty (days)', 0.25],
+                ['overtime_threshold_minutes', ar ? 'الإضافي يُحتسب بعد (دقيقة)' : 'Overtime counted after (min)', 5],
+                ['overtime_rate', ar ? 'معامل سعر ساعة الإضافي' : 'Overtime rate multiplier', 0.25],
+                ['overtime_max_hours', ar ? 'أقصى إضافي في اليوم (ساعة)' : 'Max overtime per day (h)', 0.5],
               ] as [keyof PayrollPolicy, string, number][]
             ).map(([key, label, step]) => (
               <label key={key} className="space-y-1">
@@ -378,6 +385,10 @@ export function ViolationsPage() {
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={policyDraft.violations_enabled} onChange={(e) => setPolicyDraft({ ...policyDraft, violations_enabled: e.target.checked })} />
               {ar ? 'تفعيل الإنذارات والخصومات التلقائية' : 'Automatic warnings & deductions enabled'}
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={policyDraft.overtime_enabled} onChange={(e) => setPolicyDraft({ ...policyDraft, overtime_enabled: e.target.checked })} />
+              {ar ? 'تفعيل احتساب العمل الإضافي' : 'Overtime enabled'}
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={policyDraft.deduct_short_hours} onChange={(e) => setPolicyDraft({ ...policyDraft, deduct_short_hours: e.target.checked })} />

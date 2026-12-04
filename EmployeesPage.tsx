@@ -114,7 +114,6 @@ export function EmployeesPage() {
       name: branchForm.name.trim(),
       code: branchForm.code.trim().toUpperCase(),
       address: branchForm.address.trim() || null,
-      require_geofence: branchForm.require_geofence,
     });
     setBranchForm({ name: '', code: '', address: '', require_geofence: false });
     loadData();
