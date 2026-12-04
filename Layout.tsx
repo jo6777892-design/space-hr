@@ -71,14 +71,16 @@ export function Layout({ activePage, onNavigate, unreadCount, children }: Layout
 
   const navItems = allNavItems.filter((item) => canAccessPage(profile?.role, item.key));
   const ar = locale === 'ar';
-  const canPunch = profile?.role !== 'owner' && canAccessPage(profile?.role, 'dashboard');
+  // The platform owner and company owners manage; they do not punch.
+  const canPunch = profile?.role !== 'owner' && profile?.role !== 'hr' && canAccessPage(profile?.role, 'dashboard');
   // Fixed app-style bar: Home · Leaves · [Punch] · Notifications · Account (skipping pages the role lacks).
   const bottomPick = (keys: PageKey[]) => keys.find((k) => canAccessPage(profile?.role, k));
   const bottomSide: { key: PageKey; label: string; icon: React.ReactNode }[] = [
-    bottomPick(['dashboard']),
-    bottomPick(['leaves', 'platform', 'attendance']),
-    bottomPick(['notifications']),
-    bottomPick(['settings']),
+    ...(profile?.role === 'hr'
+      ? [bottomPick(['dashboard']), bottomPick(['employees']), bottomPick(['inventory']), bottomPick(['notifications']), bottomPick(['settings'])]
+      : profile?.role === 'owner'
+      ? [bottomPick(['dashboard']), bottomPick(['platform']), bottomPick(['employees']), bottomPick(['notifications']), bottomPick(['settings'])]
+      : [bottomPick(['dashboard']), bottomPick(['leaves', 'attendance']), bottomPick(['notifications']), bottomPick(['settings'])]),
   ]
     .filter((k): k is PageKey => Boolean(k))
     .map((key) => {
@@ -88,6 +90,9 @@ export function Layout({ activePage, onNavigate, unreadCount, children }: Layout
         leaves: ar ? 'الإجازات' : 'Leaves',
         notifications: ar ? 'الإشعارات' : 'Alerts',
         settings: ar ? 'حسابي' : 'Account',
+        employees: ar ? 'الفروع' : 'Branches',
+        inventory: ar ? 'المخزن' : 'Inventory',
+        platform: ar ? 'المنصة' : 'Platform',
       };
       return { key, label: short[key] || item.label.split(' ')[0], icon: item.icon };
     });

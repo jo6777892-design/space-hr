@@ -109,7 +109,7 @@ function AppShell() {
     <Layout activePage={safePage} onNavigate={handleNavigate} unreadCount={unreadCount}>
       {safePage === 'dashboard' && <DashboardPage onNavigate={handleNavigate} />}
       {safePage === 'platform' && <PlatformOwnerPage />}
-      {safePage === 'employees' && <EmployeesPage />}
+      {safePage === 'employees' && <EmployeesPage onNavigate={handleNavigate} />}
       {safePage === 'attendance' && <AttendancePage />}
       {safePage === 'schedules' && <SchedulesPage />}
       {safePage === 'violations' && <ViolationsPage />}

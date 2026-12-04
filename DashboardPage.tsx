@@ -19,6 +19,7 @@ import { useCompanyBranding } from './src/branding/CompanyBrandingContext';
 import { LeaveBalance, Shift } from './database';
 import { DashboardCharts } from './src/components/DashboardCharts';
 import { PushToggle } from './src/components/PushToggle';
+import { OwnerHome } from './src/components/OwnerHome';
 import { Skeleton } from './src/components/Feedback';
 import { fmtDate } from './src/utils/format';
 
@@ -214,8 +215,14 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
   return (
     <div className="space-y-6">
       {/* The punch button comes first on the home screen. */}
-      <PunchCard />
-      {role !== 'owner' && <PushToggle compact />}
+      {role === 'owner' || role === 'hr' ? (
+        <OwnerHome onNavigate={onNavigate} />
+      ) : (
+        <>
+          <PunchCard />
+          <PushToggle compact />
+        </>
+      )}
       {/* Fawry-inspired Hero Welcome Banner */}
       <div className="rounded-2xl bg-charcoal-900 text-white p-5 sm:p-6 border border-charcoal-700 shadow-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-4 min-w-0">

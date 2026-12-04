@@ -16,6 +16,7 @@ import { useAuth } from './AuthContext';
 import { Branch, Employee } from './database';
 import { exportToExcelCsv } from './exportCsv';
 import { fmtDateTime, fmtNumber } from './src/utils/format';
+import { useNavFocus } from './src/utils/navFocus';
 
 interface Warehouse {
   id: string;
@@ -69,7 +70,9 @@ export function InventoryPage() {
   const isStaff = role === 'hr' || role === 'accountant' || role === 'manager';
   const canManage = role === 'hr' || role === 'accountant';
 
-  const [tab, setTab] = useState<Tab>(isStaff ? 'stock' : 'custody');
+  const focus = useNavFocus();
+  const [tab, setTab] = useState<Tab>(isStaff ? focus?.inventoryTab || 'stock' : 'custody');
+  const [lowOnly, setLowOnly] = useState(Boolean(focus?.lowStockOnly));
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [stock, setStock] = useState<StockRow[]>([]);
@@ -78,7 +81,7 @@ export function InventoryPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [search, setSearch] = useState('');
-  const [whFilter, setWhFilter] = useState('');
+  const [whFilter, setWhFilter] = useState(focus?.warehouseId || '');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -149,6 +152,7 @@ export function InventoryPage() {
 
   const visibleItems = activeItems.filter((i) => {
     const q = search.trim().toLowerCase();
+    if (lowOnly && !(i.min_quantity > 0 && qty(i.id) <= i.min_quantity)) return false;
     return !q || i.name.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q) || (i.category || '').toLowerCase().includes(q);
   });
   const lowStock = activeItems.filter((i) => i.min_quantity > 0 && qty(i.id) <= i.min_quantity);
@@ -285,16 +289,17 @@ export function InventoryPage() {
       {isStaff && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {[
-            { label: ar ? 'الأصناف' : 'Items', value: activeItems.length, icon: <Package className="w-5 h-5" /> },
-            { label: ar ? 'المخازن' : 'Warehouses', value: activeWarehouses.length, icon: <WarehouseIcon className="w-5 h-5" /> },
+            { label: ar ? 'الأصناف' : 'Items', value: activeItems.length, icon: <Package className="w-5 h-5" />, go: () => setTab('items') },
+            { label: ar ? 'المخازن' : 'Warehouses', value: activeWarehouses.length, icon: <WarehouseIcon className="w-5 h-5" />, go: () => setTab('warehouses') },
             {
               label: ar ? 'قيمة المخزون' : 'Stock value',
               value: fmtNumber(totalValue, 0),
               icon: <Boxes className="w-5 h-5" />,
+              go: () => { setTab('stock'); setLowOnly(false); },
             },
-            { label: ar ? 'تحت الحد الأدنى' : 'Low stock', value: lowStock.length, icon: <AlertTriangle className="w-5 h-5" />, warn: lowStock.length > 0 },
+            { label: ar ? 'تحت الحد الأدنى' : 'Low stock', value: lowStock.length, icon: <AlertTriangle className="w-5 h-5" />, warn: lowStock.length > 0, go: () => { setTab('stock'); setLowOnly(true); } },
           ].map((s) => (
-            <div key={s.label} className={`${card} p-4 flex items-center gap-3`}>
+            <button type="button" onClick={s.go} key={s.label} className={`${card} p-4 flex items-center gap-3 text-start hover:border-gold-500 transition`}>
               <div className={`p-2 rounded-xl ${s.warn ? 'bg-rose-100 text-rose-600 dark:bg-rose-950/50 dark:text-rose-300' : 'bg-gold-500/15 text-gold-600 dark:text-gold-400'}`}>
                 {s.icon}
               </div>
@@ -302,7 +307,7 @@ export function InventoryPage() {
                 <div className="text-xs text-silver-500">{s.label}</div>
                 <div className="text-lg font-bold">{s.value}</div>
               </div>
-            </div>
+            </button>
           ))}
         </div>
       )}
@@ -352,6 +357,11 @@ export function InventoryPage() {
                 </option>
               ))}
             </select>
+            {lowOnly && (
+              <button type="button" onClick={() => setLowOnly(false)} className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300 text-xs font-bold">
+                <AlertTriangle className="w-3.5 h-3.5" />{ar ? 'تحت الحد الأدنى فقط ✕' : 'Low stock only ✕'}
+              </button>
+            )}
             <button type="button" onClick={exportStock} className="ms-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-silver-300 dark:border-charcoal-700 text-xs font-semibold">
               <Download className="w-4 h-4" />
               {ar ? 'تصدير Excel' : 'Export'}

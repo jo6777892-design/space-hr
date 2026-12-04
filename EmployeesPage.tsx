@@ -5,6 +5,9 @@ import { useAuth } from './AuthContext';
 import { DevicesPanel } from './DevicesPanel';
 import { Branch, Department, Employee, Shift } from './database';
 import { Avatar, EmptyState } from './src/components/Feedback';
+import { useNavFocus } from './src/utils/navFocus';
+import { BranchDetails } from './src/components/BranchDetails';
+import { PageKey } from './src/config/rbac';
 
 type InvitationRow = { id: string; email: string; employee_id: string | null; accepted_at: string | null; role: string };
 type InviteResult = {
@@ -16,7 +19,9 @@ type InviteResult = {
   message?: string;
 };
 
-export function EmployeesPage() {
+export function EmployeesPage({ onNavigate }: { onNavigate?: (page: PageKey) => void } = {}) {
+  const navFocus = useNavFocus();
+  const [openBranch, setOpenBranch] = useState<Branch | null>(null);
   const { profile, company, t, locale } = useAuth();
   const isHr = profile?.role === 'owner' || profile?.role === 'hr';
 
@@ -240,6 +245,18 @@ export function EmployeesPage() {
     if (newEmployeeId) await sendInvite(newEmployeeId as string, newName);
     setFormMessage(null);
   };
+
+  // Arriving from the home screen: open the branch, or jump to the "add branch" form.
+  useEffect(() => {
+    if (!navFocus?.branchId) return;
+    if (navFocus.branchId === 'new') {
+      window.setTimeout(() => document.getElementById('branches-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200);
+      return;
+    }
+    const b = branches.find((x) => x.id === navFocus.branchId);
+    if (b) setOpenBranch(b);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branches]);
 
   const filtered = employees.filter(
     (emp) =>
@@ -597,7 +614,7 @@ export function EmployeesPage() {
         </>
       )}
       {isHr && (
-        <div className="bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 p-5 space-y-4">
+        <div id="branches-section" className="scroll-mt-20 bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200 dark:border-charcoal-700 p-5 space-y-4">
           <h3 className="font-bold text-sm">{locale === 'ar' ? 'الفروع والنطاق الجغرافي' : 'Branches & Geofencing'}</h3>
           <form onSubmit={addBranch} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <input
@@ -632,10 +649,10 @@ export function EmployeesPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {branches.map((b) => (
               <div key={b.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-silver-100 dark:bg-charcoal-800 text-xs font-semibold">
-                <span>
+                <button type="button" onClick={() => setOpenBranch(b)} className="text-start hover:text-gold-600 dark:hover:text-gold-400 hover:underline" title={locale === 'ar' ? 'فتح الفرع' : 'Open branch'}>
                   {b.name} ({b.code}) {b.require_geofence ? '📍' : ''}
                   {b.logo_path && <span className="ms-1 text-emerald-600">{locale === 'ar' ? '• له لوجو' : '• has logo'}</span>}
-                </span>
+                </button>
                 <span className="flex items-center gap-1">
                   <label className={`cursor-pointer px-2 py-1 rounded-lg bg-white dark:bg-charcoal-700 border border-silver-300 dark:border-charcoal-600 ${uploadingLogoFor === b.id ? 'opacity-50 pointer-events-none' : ''}`}>
                     {uploadingLogoFor === b.id ? '...' : locale === 'ar' ? 'رفع لوجو' : 'Upload logo'}
@@ -663,6 +680,9 @@ export function EmployeesPage() {
         </div>
       )}
       {(profile?.role === 'hr' || profile?.role === 'manager') && <DevicesPanel />}
+      {openBranch && (
+        <BranchDetails branch={openBranch} onClose={() => setOpenBranch(null)} onChanged={loadData} onNavigate={onNavigate} />
+      )}
     </div>
   );
 }
