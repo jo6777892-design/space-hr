@@ -7,7 +7,7 @@ export const BRAND = {
   shortName: 'SPACE HR',
   taglineAr: 'منصة إدارة الموارد البشرية متعددة الشركات',
   taglineEn: 'Enterprise Multi-Tenant HR SaaS',
-  logoUrl: '/brand/space-hr-logo.png',
+  logoUrl: `${import.meta.env.BASE_URL}brand/space-hr-logo.png`,
   // Set to true if using a temporary placeholder badge instead of an image file
   usePlaceholderBadge: false,
 } as const;

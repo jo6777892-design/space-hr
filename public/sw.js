@@ -2,16 +2,16 @@
 // Security Policy: Caches ONLY static shell & brand assets.
 // NEVER caches Supabase API, Auth tokens, Payroll, Employee records, or private storage.
 
-const CACHE_NAME = 'space-hr-shell-v1';
+const CACHE_NAME = 'space-hr-shell-v2';
 const STATIC_ASSETS = [
-  '/',
-  '/index.html',
-  '/offline.html',
-  '/manifest.webmanifest',
-  '/brand/space-hr-logo.png',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/favicon.png',
+  './',
+  './index.html',
+  './offline.html',
+  './manifest.webmanifest',
+  './brand/space-hr-logo.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/favicon.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -48,7 +48,7 @@ self.addEventListener('fetch', (event) => {
   // Navigation requests: network first, fallback to offline.html (no private data cached)
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(() => caches.match('/offline.html'))
+      fetch(request).catch(() => caches.match('./offline.html'))
     );
     return;
   }
