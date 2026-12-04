@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Boxes, Building2, ChevronLeft, ChevronRight, MapPin, Package, Plus, Users, Warehouse as WarehouseIcon } from 'lucide-react';
+import { AlertTriangle, Boxes, Building2, ChevronLeft, ChevronRight, Package, Plus, Warehouse as WarehouseIcon } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../AuthContext';
 import { Branch } from '../../database';
@@ -17,17 +17,14 @@ const card = 'bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200
 
 /** Home screen for the platform owner and company owners: branches and the store, instead of the punch button. */
 export function OwnerHome({ onNavigate }: { onNavigate?: (page: PageKey) => void }) {
-  const { profile, company, locale } = useAuth();
+  const { profile, locale } = useAuth();
   const ar = locale === 'ar';
   const isPlatform = profile?.role === 'owner';
-  const tz = company?.timezone || 'Africa/Cairo';
   const Chevron = ar ? ChevronLeft : ChevronRight;
 
   const [loading, setLoading] = useState(true);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [companies, setCompanies] = useState<Record<string, string>>({});
-  const [staffCount, setStaffCount] = useState<Record<string, number>>({});
-  const [presentCount, setPresentCount] = useState<Record<string, number>>({});
   const [logos, setLogos] = useState<Record<string, string>>({});
   const [warehouses, setWarehouses] = useState<Wh[]>([]);
   const [items, setItems] = useState<Item[]>([]);
@@ -35,11 +32,8 @@ export function OwnerHome({ onNavigate }: { onNavigate?: (page: PageKey) => void
   const [open, setOpen] = useState<Branch | null>(null);
 
   const load = async () => {
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
-    const [brs, emps, att, comps, whs, its, stk] = await Promise.all([
+    const [brs, comps, whs, its, stk] = await Promise.all([
       supabase.from('branches').select('*').order('name'),
-      supabase.from('employees').select('branch_id').eq('is_active', true),
-      supabase.from('attendance_logs').select('branch_id, status').eq('work_date', today),
       isPlatform ? supabase.from('companies').select('id, name') : Promise.resolve({ data: [] }),
       !isPlatform ? supabase.from('warehouses').select('id, name, branch_id').eq('is_active', true).order('name') : Promise.resolve({ data: [] }),
       !isPlatform ? supabase.from('inventory_items').select('id, min_quantity, unit_cost').eq('is_active', true) : Promise.resolve({ data: [] }),
@@ -47,14 +41,6 @@ export function OwnerHome({ onNavigate }: { onNavigate?: (page: PageKey) => void
     ]);
     const list = ((brs.data as Branch[]) || []).filter((b) => b.is_active !== false);
     setBranches(list);
-    const sc: Record<string, number> = {};
-    ((emps.data as { branch_id: string | null }[]) || []).forEach((e) => e.branch_id && (sc[e.branch_id] = (sc[e.branch_id] || 0) + 1));
-    setStaffCount(sc);
-    const pc: Record<string, number> = {};
-    ((att.data as { branch_id: string | null; status: string }[]) || []).forEach(
-      (a) => a.branch_id && (a.status === 'present' || a.status === 'late') && (pc[a.branch_id] = (pc[a.branch_id] || 0) + 1)
-    );
-    setPresentCount(pc);
     const cm: Record<string, string> = {};
     ((comps.data as { id: string; name: string }[]) || []).forEach((c) => (cm[c.id] = c.name));
     setCompanies(cm);
@@ -121,42 +107,24 @@ export function OwnerHome({ onNavigate }: { onNavigate?: (page: PageKey) => void
             />
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {branches.map((b) => {
-              const staff = staffCount[b.id] || 0;
-              const present = presentCount[b.id] || 0;
-              const pct = staff ? Math.round((present / staff) * 100) : 0;
-              return (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() => setOpen(b)}
-                  className={`${card} p-4 text-start hover:border-gold-500 hover:-translate-y-0.5 active:scale-[0.99] transition group`}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="w-12 h-12 shrink-0 rounded-xl bg-silver-100 dark:bg-charcoal-800 border border-silver-200 dark:border-charcoal-700 flex items-center justify-center overflow-hidden">
-                      {logos[b.id] ? <img src={logos[b.id]} alt="" className="max-w-full max-h-full object-contain p-1 bg-white" /> : <Building2 className="w-6 h-6 text-gold-500" />}
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <div className="font-bold truncate">{b.name}</div>
-                      <div className="text-[11px] text-silver-500 truncate">
-                        {isPlatform && companies[b.company_id] ? `${companies[b.company_id]} · ` : ''}
-                        <span className="font-mono" dir="ltr">{b.code}</span>
-                        {b.require_geofence && b.geofence_lat ? <MapPin className="inline w-3 h-3 ms-1 text-emerald-600" /> : null}
-                      </div>
-                    </div>
-                    <Chevron className="w-4 h-4 text-silver-400 group-hover:text-gold-500" />
-                  </div>
-                  <div className="mt-3 flex items-center justify-between text-xs">
-                    <span className="inline-flex items-center gap-1 text-silver-500"><Users className="w-3.5 h-3.5" />{ar ? `${staff} موظف` : `${staff} staff`}</span>
-                    <span className="tabular-nums font-semibold">{ar ? `حاضر ${present}/${staff}` : `${present}/${staff} in`}</span>
-                  </div>
-                  <div className="mt-1.5 h-1.5 rounded-full bg-silver-100 dark:bg-charcoal-800 overflow-hidden">
-                    <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
-                  </div>
-                </button>
-              );
-            })}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            {branches.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => setOpen(b)}
+                className={`${card} p-4 flex flex-col items-center gap-3 text-center hover:border-gold-500 hover:-translate-y-0.5 active:scale-[0.98] transition`}
+              >
+                <span className="w-24 h-24 rounded-2xl bg-white border border-silver-200 dark:border-charcoal-700 flex items-center justify-center overflow-hidden">
+                  {logos[b.id] ? (
+                    <img src={logos[b.id]} alt="" className="max-w-full max-h-full object-contain p-2" />
+                  ) : (
+                    <Building2 className="w-10 h-10 text-gold-500" />
+                  )}
+                </span>
+                <span className="font-bold text-sm leading-tight line-clamp-2">{b.name}</span>
+              </button>
+            ))}
           </div>
         )}
       </section>
