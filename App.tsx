@@ -16,9 +16,11 @@ import { CompanySubscriptionPage } from './src/pages/CompanySubscriptionPage';
 import { ProfileSettingsPage } from './src/pages/ProfileSettingsPage';
 import { canAccessPage, getDefaultPageForRole, PageKey } from './src/config/rbac';
 import { supabase } from './supabase';
+import { CompanyBrandingProvider, useCompanyBranding } from './src/branding/CompanyBrandingContext';
 
 function AppShell() {
   const { session, profile, loading, t, needsPassword } = useAuth();
+  const { ready: brandingReady } = useCompanyBranding();
   const [activePage, setActivePage] = useState<PageKey>('dashboard');
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -46,7 +48,7 @@ function AppShell() {
     }
   };
 
-  if (loading) {
+  if (loading || (profile && !brandingReady)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-silver-50 dark:bg-charcoal-950 text-silver-500 text-sm">
         {t.common.loading}
@@ -86,7 +88,9 @@ function AppShell() {
 export default function App() {
   return (
     <AuthProvider>
-      <AppShell />
+      <CompanyBrandingProvider>
+        <AppShell />
+      </CompanyBrandingProvider>
     </AuthProvider>
   );
 }

@@ -3,6 +3,23 @@
 @tailwind utilities;
 
 @layer base {
+  /* SPACE HR default identity (warm gold). 400/500/600 are the original brand values.
+     Company themes override these on <html> after sign-in; see src/branding/theme.ts. */
+  :root {
+    --brand-50: 251 246 234;
+    --brand-100: 246 234 203;
+    --brand-200: 238 213 151;
+    --brand-300: 230 193 113;
+    --brand-400: 224 180 76;
+    --brand-500: 197 147 42;
+    --brand-600: 166 120 30;
+    --brand-700: 132 95 24;
+    --brand-800: 99 71 20;
+    --brand-900: 66 48 14;
+    --brand-secondary: 207 213 223;
+    --brand-accent: 224 180 76;
+  }
+
   body {
     font-family: 'Cairo', 'Inter', system-ui, -apple-system, sans-serif;
   }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
   Building2,
@@ -25,6 +25,7 @@ import { BrandLogo } from './src/components/BrandLogo';
 import { canAccessPage, PageKey } from './src/config/rbac';
 import { useTheme } from './src/hooks/useTheme';
 import { usePwaInstall } from './src/hooks/usePwaInstall';
+import { useCompanyBranding } from './src/branding/CompanyBrandingContext';
 
 export type { PageKey };
 
@@ -40,6 +41,9 @@ export function Layout({ activePage, onNavigate, unreadCount, children }: Layout
   const { theme, toggleTheme } = useTheme();
   const { canInstall, promptInstall } = usePwaInstall();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { logoUrl: companyLogoUrl } = useCompanyBranding();
+  const [logoFailed, setLogoFailed] = useState(false);
+  useEffect(() => setLogoFailed(false), [companyLogoUrl]);
 
   const allNavItems: { key: PageKey; label: string; icon: React.ReactNode }[] = [
     { key: 'dashboard', label: t.nav.dashboard, icon: <LayoutDashboard className="w-5 h-5" /> },
@@ -94,7 +98,18 @@ export function Layout({ activePage, onNavigate, unreadCount, children }: Layout
         {/* Company & Branch context badge */}
         <div className="px-4 py-3 border-b border-charcoal-700/80 bg-charcoal-800/60">
           <div className="flex items-center gap-2 text-xs text-gold-400 font-semibold">
-            <Building2 className="w-3.5 h-3.5 shrink-0" />
+            {companyLogoUrl && !logoFailed ? (
+              <span className="w-8 h-8 shrink-0 rounded-lg bg-white p-0.5 flex items-center justify-center overflow-hidden">
+                <img
+                  src={companyLogoUrl}
+                  alt=""
+                  onError={() => setLogoFailed(true)}
+                  className="max-w-full max-h-full object-contain"
+                />
+              </span>
+            ) : (
+              <Building2 className="w-3.5 h-3.5 shrink-0" />
+            )}
             <span className="truncate">{company?.name || t.appTitle}</span>
           </div>
           {branch && (

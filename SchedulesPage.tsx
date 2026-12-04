@@ -328,7 +328,7 @@ export function SchedulesPage() {
                   const tone = shown?.is_day_off
                     ? 'bg-silver-100 dark:bg-charcoal-800 text-silver-500'
                     : shown?.shift_id
-                    ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
+                    ? 'bg-gold-50 dark:bg-gold-900/30 text-gold-800 dark:text-gold-300'
                     : 'text-silver-400';
                   return (
                     <td key={iso} className="p-1.5 text-center">

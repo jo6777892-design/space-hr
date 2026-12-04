@@ -22,11 +22,16 @@ export default {
           400: '#9CA3AF',
           500: '#6B7280',
         },
-        gold: {
-          400: '#E0B44C',
-          500: '#C5932A',
-          600: '#A6781E',
-        },
+        // Brand accent. Defaults (index.css) are SPACE HR's warm gold; after sign-in a company
+        // theme can override the variables (src/branding/theme.ts).
+        gold: Object.fromEntries(
+          [50, 100, 200, 300, 400, 500, 600, 700, 800, 900].map((step) => [
+            step,
+            `rgb(var(--brand-${step}) / <alpha-value>)`,
+          ])
+        ),
+        'brand-secondary': 'rgb(var(--brand-secondary) / <alpha-value>)',
+        'brand-accent': 'rgb(var(--brand-accent) / <alpha-value>)',
       },
     },
   },
