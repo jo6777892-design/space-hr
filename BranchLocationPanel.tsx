@@ -9,12 +9,13 @@ const card = 'bg-white dark:bg-charcoal-900 rounded-2xl border border-silver-200
 const input = 'px-3 py-2 rounded-lg border border-silver-300 dark:border-charcoal-700 bg-white dark:bg-charcoal-800 text-sm';
 const LIMIT = 3;
 
-export function BranchLocationPanel() {
+/** fixedBranchId: show only that branch (used inside the branch window); onSaved: refresh the caller. */
+export function BranchLocationPanel({ fixedBranchId, onSaved }: { fixedBranchId?: string; onSaved?: () => void } = {}) {
   const { profile, locale } = useAuth();
   const ar = locale === 'ar';
   const [branches, setBranches] = useState<Branch[]>([]);
   const [changes, setChanges] = useState<BranchLocationChange[]>([]);
-  const [branchId, setBranchId] = useState('');
+  const [branchId, setBranchId] = useState(fixedBranchId || '');
   const [form, setForm] = useState({ lat: '', lng: '', radius: '20', reason: '' });
   const [accuracy, setAccuracy] = useState<number | null>(null);
   const [locating, setLocating] = useState(false);
@@ -100,6 +101,7 @@ export function BranchLocationPanel() {
         : ar ? `تم حفظ موقع البصمة. المتبقي من التعديلات: ${res.remaining}.` : `Location saved. Changes left: ${res.remaining}.`,
     });
     load();
+    onSaved?.();
   };
 
   if (branches.length === 0) return null;
@@ -115,9 +117,9 @@ export function BranchLocationPanel() {
               : 'Employees can only check in/out inside this radius. Each branch can be set 3 times; after that the platform owner must approve.'}
           </p>
         </div>
-        <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className={input}>
+        {!fixedBranchId && <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className={input}>
           {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select>
+        </select>}
       </div>
 
       <div className="flex flex-wrap gap-2 text-xs">

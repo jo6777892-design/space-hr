@@ -9,6 +9,7 @@ import { setNavFocus } from '../utils/navFocus';
 import { fmtMoney } from '../utils/format';
 import { Avatar, Skeleton } from './Feedback';
 import { toast } from './Toast';
+import { BranchLocationPanel } from '../../BranchLocationPanel';
 
 type Emp = { id: string; full_name: string; job_title: string | null; is_active: boolean };
 
@@ -249,6 +250,11 @@ export function BranchDetails({
           )}
 
           </>)}
+
+          {/* Punch zone: where staff of this branch are allowed to check in */}
+          {(role === 'hr' || role === 'manager' || role === 'accountant') && (
+            <BranchLocationPanel fixedBranchId={branch.id} onSaved={onChanged} />
+          )}
 
           {/* Staff */}
           <div className="space-y-2">
