@@ -8,6 +8,20 @@ import { Avatar, EmptyState } from './src/components/Feedback';
 import { useNavFocus } from './src/utils/navFocus';
 import { BranchDetails } from './src/components/BranchDetails';
 import { PageKey } from './src/config/rbac';
+import { toast } from './src/components/Toast';
+
+/** Turns database errors (plan limits, duplicate codes) into a message the company owner understands. */
+const friendlyError = (msg: string, ar: boolean) => {
+  const lim = msg.match(/(Branch|Employee) limit \((\d+)\)/);
+  if (lim) {
+    const what = lim[1] === 'Branch' ? (ar ? 'الفروع' : 'branches') : ar ? 'الموظفين' : 'employees';
+    return ar
+      ? `وصلت للحد الأقصى من ${what} في باقتك الحالية (${lim[2]}). اطلب ترقية الباقة من صفحة الاشتراك.`
+      : `You reached your plan's limit of ${lim[2]} ${what}. Upgrade from the Subscription page.`;
+  }
+  if (/duplicate key|unique/i.test(msg)) return ar ? 'الكود ده مستخدم قبل كده، اختار كود تاني.' : 'This code is already used, choose another.';
+  return msg;
+};
 
 type InvitationRow = { id: string; email: string; employee_id: string | null; accepted_at: string | null; role: string };
 type InviteResult = {
@@ -153,12 +167,15 @@ export function EmployeesPage({ onNavigate }: { onNavigate?: (page: PageKey) => 
   const addBranch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!company || !branchForm.name.trim() || !branchForm.code.trim()) return;
-    await supabase.from('branches').insert({
+    const ar = locale === 'ar';
+    const { error } = await supabase.from('branches').insert({
       company_id: company.id,
       name: branchForm.name.trim(),
       code: branchForm.code.trim().toUpperCase(),
       address: branchForm.address.trim() || null,
     });
+    if (error) return toast((ar ? 'الفرع ما اتضافش: ' : 'Branch not added: ') + friendlyError(error.message, ar), 'error');
+    toast(ar ? 'تم إضافة الفرع ✔' : 'Branch added ✔');
     setBranchForm({ name: '', code: '', address: '', require_geofence: false });
     loadData();
   };
@@ -166,7 +183,8 @@ export function EmployeesPage({ onNavigate }: { onNavigate?: (page: PageKey) => 
   const addDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!company || !deptName.trim()) return;
-    await supabase.from('departments').insert({ company_id: company.id, name: deptName.trim() });
+    const { error } = await supabase.from('departments').insert({ company_id: company.id, name: deptName.trim() });
+    if (error) return toast(friendlyError(error.message, locale === 'ar'), 'error');
     setDeptName('');
     loadData();
   };
@@ -174,13 +192,14 @@ export function EmployeesPage({ onNavigate }: { onNavigate?: (page: PageKey) => 
   const addShift = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!company || !shiftForm.name.trim()) return;
-    await supabase.from('shifts').insert({
+    const { error } = await supabase.from('shifts').insert({
       company_id: company.id,
       name: shiftForm.name.trim(),
       start_time: shiftForm.start_time,
       end_time: shiftForm.end_time,
       grace_minutes: Number(shiftForm.grace_minutes),
     });
+    if (error) return toast(friendlyError(error.message, locale === 'ar'), 'error');
     setShiftForm({ name: '', start_time: '09:00', end_time: '17:00', grace_minutes: 15 });
     loadData();
   };
@@ -203,7 +222,7 @@ export function EmployeesPage({ onNavigate }: { onNavigate?: (page: PageKey) => 
     });
     if (error) {
       setSavingEmployee(false);
-      setFormMessage((locale === 'ar' ? 'تعذر إضافة الموظف: ' : 'Could not add employee: ') + error.message);
+      setFormMessage((locale === 'ar' ? 'تعذر إضافة الموظف: ' : 'Could not add employee: ') + friendlyError(error.message, locale === 'ar'));
       return;
     }
     if (newEmployeeId && empForm.base_salary !== '') {
